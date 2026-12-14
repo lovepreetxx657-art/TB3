@@ -820,7 +820,7 @@ do
         local endTime = os.clock() + 12
         while _SRT_Active and os.clock() < endTime do
             if MarketHasItem(toolName) then return true end
-            pcall(function() ReplicatedStorage.ListWeaponRemote:FireServer(toolName, 999999) end)
+            pcall(function() ReplicatedStorage.ListWeaponRemote:FireServer(toolName, 185000) end)
             task.wait(0.15)
         end
         return false
