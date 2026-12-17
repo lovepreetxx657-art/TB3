@@ -28,7 +28,22 @@ getgenv().SRT_DestroyPrevious = function()
 	getgenv().TrashLoopRunning = false
 	getgenv().FlingAll = false
 	getgenv()._breakGlassLoop = false
+	getgenv().RingBellLoop = false
+	getgenv().RingOnlyRunId = (getgenv().RingOnlyRunId or 0) + 1
 	_G.RainbowCarEnabled = false
+
+	pcall(function()
+		local lp = game:GetService("Players").LocalPlayer
+		local pgui = lp and lp:FindFirstChild("PlayerGui")
+		if pgui then
+			local autoDupeGui = pgui:FindFirstChild("SRT_AutoDupeUI")
+			if autoDupeGui then autoDupeGui:Destroy() end
+			local msgList = pgui:FindFirstChild("Bronx MessageList")
+			if msgList and msgList:FindFirstChild("Holder") then
+				msgList.Holder.Visible = false
+			end
+		end
+	end)
 
 	for _, conn in ipairs(_SRT_Connections) do
 		pcall(function()
@@ -295,7 +310,7 @@ local Config = {
 			["🏦 Bank"] = CFrame.new(-1216, 254, -3640),
 			["💵 Money Wash"] = CFrame.new(-977.1771, 253.6838, -692.5855),
 			["💸 Money Wash 2"] = CFrame.new(-711.918701, 241.926270, -577.127869),
-			["📦 Safe Items"] = CFrame.new(99.992218, 286.523071, -915.044067),
+			["📦 Safe Items"] = CFrame.new(224.913422, 283.965515, -292.16507, 8.10623169e-05, 1, -8.10623169e-05, -8.10623169e-05, -8.10623169e-05, -1, -1, 8.10623169e-05, 8.10623169e-05),
 			["💰 Pawn Shop"] = CFrame.new(-1049.6431, 253.5367, -814.2697),
 			["🤑 Mr Money Man"] = CFrame.new(-1008.0662, 262.1141, 55.1336),
 			["🔫 GunShop 1"] = CFrame.new(92978, 122099, 17232),
@@ -310,29 +325,23 @@ local Config = {
 			["🏢 Roof"] = CFrame.new(-381.6539001464844, 463.6910705566406, -706.3580932617188),
 			["🎒 Backpack Shop"] = CFrame.new(-703.339355, 253.918518, -694.008057),
 			["📱 T-Mobile"] = CFrame.new(-682, 254, -708),
-			["💎 Frozen Shop"] = CFrame.new(-1206, 254, -3994),
 			["💧 Drip Store"] = CFrame.new(67462.6953, 10489.0352, 549.5895),
 			["🍗 Chicken Wings"] = CFrame.new(-957.9142, 253.5367, -815.9442),
 			["🍗 Dk's Chicken"] = CFrame.new(-608.566101, 253.932587, -466.396851),
 			["🥪 Deli"] = CFrame.new(-755.8114013671875, 254.6927490234375, -687.1181640625),
 			["🥪 Deli 2"] = CFrame.new(-1377, 254, -3900),
-			["🍪 Popeyeas"] = CFrame.new(-71.80589294433594, 283.6418151855469, -769.4448852539062),
-			["🍕 Lil Caesars"] = CFrame.new(-611.523376, 254.308807, -800.337341),
-			["🌮 Taco Shop"] = CFrame.new(-672.696655, 253.827667, -807.838440),
 			["😋 Burger n Fries"] = CFrame.new(-750.633545, 253.761230, -784.572021),
 			["🍟 McDonald's"] = CFrame.new(-442.666290, 254.004700, -949.697327),
 			["🚗 Car Dealer"] = CFrame.new(-401.99371337890625, 253.4141082763672, -1248.8380126953125),
 			["🚗 Car Dealer 2"] = CFrame.new(-1556, 254, -3842),
 			["🥤 Soda Warehouse"] = CFrame.new(-187.85504150390625, 284.6252136230469, -291.3419189453125),
-			["🍾 Soda Supplies"] = CFrame.new(-403.09906005859375, 254.20343017578125, -580.0437622070312),
-			["🍹 Soda Seller"] = CFrame.new(-1292.2200927734375, 253.30044555664062, -3003.04833984375),
 			["🐍 Exotic Dealer"] = CFrame.new(-1523.5654296875, 273.9729919433594, -990.6575317382812),
 			["⛽ Gas Station"] = CFrame.new(-1430, 255, -4271),
 			["🔀 Switch Seller"] = CFrame.new(-1446.2166748046875, 256.059814453125, 2189.876220703125),
 			["🏢 Bank Tools"] = CFrame.new(-397.4308776855469, 334.3142395019531, -555.7023315429688),
 			["🚧 Construction Site"] = CFrame.new(-1731.8307, 370.8123, -1176.8387),
 			["🚔 Prison"] = CFrame.new(-1135.0464, 254.7160, -3330.9954),
-			["❄️ Ice Box"] = CFrame.new(-215.1407, 283.5154, -1258.691),
+			["❄️ Ice Box"] = CFrame.new(-1204, 254, -3993),
 			["🏥 Hospital"] = CFrame.new(-1589.504150390625, 254.27223205566406, 17.6555233001709),
 			["🛍️ MarGreens"] = CFrame.new(-381.20751953125, 254.45382690429688, -385.66546630859375),
 			["🚨 Feds Room"] = CFrame.new(-1441.7904052734375, 255.03651428222656, -3132.597412109375),
@@ -372,6 +381,7 @@ local Config = {
 			["InstantInteract"] = false,
 			["FastRespawn"] = false,
 			["AutoPickupCash"] = false,
+			["AutoDropInventory"] = false,
 			["AutoPickupBags"] = false,
 			["DisableCameraBobbing"] = false,
 			["AutoLootTools"] = false,
@@ -631,6 +641,81 @@ task.spawn(function()
 	end
 end)
 
+-- Real simulated G key click
+local function simulateKeyG()
+	local vim = VirtualInputManager
+	if vim and vim.SendKeyEvent then
+		pcall(function()
+			vim:SendKeyEvent(true, Enum.KeyCode.G, false, game)
+			task.wait(0.03)
+			vim:SendKeyEvent(false, Enum.KeyCode.G, false, game)
+		end)
+		return
+	end
+	if keypress and keyrelease then
+		pcall(function()
+			keypress(0x47)
+			task.wait(0.03)
+			keyrelease(0x47)
+		end)
+	end
+end
+
+-- Place custom code here to fire right after equipping an item in Auto Drop
+local function OnItemEquippedAfterAutoDropToggle(tool, hum)
+	-- Custom equip snippet goes here
+end
+
+local function getDollasTargetCFrame(item)
+	if not item or not item.Parent then return nil end
+	if item:IsA("BasePart") then
+		return item.CFrame + Vector3.new(0, 2, 0)
+	elseif item:IsA("Model") then
+		local ok, cf = pcall(function() return item:GetPivot() end)
+		if ok and cf then return cf + Vector3.new(0, 2, 0) end
+		local part = item:FindFirstChildWhichIsA("BasePart", true)
+		if part then return part.CFrame + Vector3.new(0, 2, 0) end
+	elseif item:IsA("ProximityPrompt") then
+		local p = item.Parent
+		if p and p:IsA("BasePart") then return p.CFrame + Vector3.new(0, 2, 0) end
+		if p and p:IsA("Attachment") and p.Parent and p.Parent:IsA("BasePart") then
+			return p.Parent.CFrame + Vector3.new(0, 2, 0)
+		end
+	end
+	return nil
+end
+
+local function fireDollasPromptsIn(container)
+	if not container or not container.Parent then return end
+	local function triggerPrompt(prompt)
+		if prompt and prompt:IsA("ProximityPrompt") and prompt.Parent then
+			local oldHold = prompt.HoldDuration
+			local oldDist = prompt.MaxActivationDistance
+			prompt.HoldDuration = 0
+			prompt.MaxActivationDistance = math.max(prompt.MaxActivationDistance, 25)
+			pcall(function() fireproximityprompt(prompt) end)
+			prompt.HoldDuration = oldHold
+			prompt.MaxActivationDistance = oldDist
+		end
+	end
+
+	if container:IsA("ProximityPrompt") then
+		triggerPrompt(container)
+		return
+	end
+
+	for _, child in ipairs(container:GetChildren()) do
+		if child:IsA("ProximityPrompt") then
+			triggerPrompt(child)
+		end
+	end
+	for _, desc in ipairs(container:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") then
+			triggerPrompt(desc)
+		end
+	end
+end
+
 if Game_Name == "The Bronx" then
 	TrackConn(RunService.RenderStepped:Connect(LPH_NO_VIRTUALIZE(function()
 		if not _SRT_Active then return end
@@ -695,23 +780,87 @@ if Game_Name == "The Bronx" then
 				end
 			end
 		end
+	end)))
 
-		if Config.TheBronx.PlayerModifications.AutoPickupCash
-			and LocalPlayer.Character
-			and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-			and Workspace:FindFirstChild("Dollas") then
+	-- Auto Pick Cash: teleports to items inside workspace.Dollas and fires their prompt
+	local pickingCashLoop = false
+	task.spawn(function()
+		while _SRT_Active do
+			if Config.TheBronx.PlayerModifications.AutoPickupCash and not pickingCashLoop then
+				local dollas = Workspace:FindFirstChild("Dollas")
+				local char = LocalPlayer.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				if dollas and hrp then
+					pickingCashLoop = true
+					local returnCF = hrp.CFrame
+					for _, item in ipairs(dollas:GetChildren()) do
+						if not _SRT_Active or not Config.TheBronx.PlayerModifications.AutoPickupCash then
+							break
+						end
+						if item and item.Parent then
+							local targetCF = getDollasTargetCFrame(item)
+							if targetCF then
+								FastTP(targetCF)
+								task.wait(0.08)
+							end
+							fireDollasPromptsIn(item)
+							task.wait(0.08)
+						end
+					end
+					if _SRT_Active and Config.TheBronx.PlayerModifications.AutoPickupCash and returnCF then
+						FastTP(returnCF)
+					end
+					pickingCashLoop = false
+				end
+			end
+			task.wait(0.15)
+		end
+	end)
 
-			local hrp = LocalPlayer.Character.HumanoidRootPart
-			for _, v in ipairs(Workspace.Dollas:GetChildren()) do
-				if v:IsA("BasePart") then
-					local prompt = v:FindFirstChild("ProximityPrompt")
-					if prompt and (v.Position - hrp.Position).Magnitude < 5 then
-						fireproximityprompt(prompt)
+	-- Auto Drop: equips item, fires equip hook, waits 0.1s, simulates real G key click continuously
+	task.spawn(function()
+		while _SRT_Active do
+			if not Config.TheBronx.PlayerModifications.AutoDropInventory then
+				task.wait(0.1)
+				continue
+			end
+
+			local char = LocalPlayer.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+			local gunsFolder = Workspace:FindFirstChild("GUNS")
+
+			if char and hum and hum.Health > 0 and backpack and gunsFolder then
+				local candidates = {}
+				for _, item in ipairs(backpack:GetChildren()) do
+					if item:IsA("Tool") and gunsFolder:FindFirstChild(item.Name) then
+						table.insert(candidates, item)
+					end
+				end
+				for _, item in ipairs(char:GetChildren()) do
+					if item:IsA("Tool") and gunsFolder:FindFirstChild(item.Name) and not table.find(candidates, item) then
+						table.insert(candidates, item)
+					end
+				end
+
+				for _, tool in ipairs(candidates) do
+					if not _SRT_Active or not Config.TheBronx.PlayerModifications.AutoDropInventory then break end
+					if tool and tool.Parent then
+						if tool.Parent == backpack then
+							pcall(function() hum:EquipTool(tool) end)
+						end
+						OnItemEquippedAfterAutoDropToggle(tool, hum)
+						task.wait(0.1)
+						if not _SRT_Active or not Config.TheBronx.PlayerModifications.AutoDropInventory then break end
+						simulateKeyG()
+						task.wait(0.1)
 					end
 				end
 			end
+
+			task.wait(0.1)
 		end
-	end)))
+	end)
 
 	TrackConn(LocalPlayer.CharacterAdded:Connect(LPH_NO_VIRTUALIZE(function()
 		if not _SRT_Active then return end
@@ -1175,6 +1324,7 @@ PlayerSection:Toggle({ Name = "Faster Respawn", Flag = "FastRespawn_TheBronx", D
 PlayerSection:Toggle({ Name = "Respawn Where U Died", Flag = "SpawnWhereDeath_TheBronx", Default = false, callback = function(v) Config.TheBronx.PlayerModifications.RespawnWhereYouDied = v end })
 PlayerSection:Toggle({ Name = "Auto Loot Bags", Flag = "PickLoot_TheBronx", Default = false, callback = function(v) Config.TheBronx.PlayerModifications.AutoPickupBags = v end })
 PlayerSection:Toggle({ Name = "Auto Pick Cash", Flag = "PickCash_TheBronx", Default = false, callback = function(v) Config.TheBronx.PlayerModifications.AutoPickupCash = v end })
+PlayerSection:Toggle({ Name = "Auto Drop", Flag = "AutoDropInv_TheBronx", Default = false, callback = function(v) Config.TheBronx.PlayerModifications.AutoDropInventory = v end })
 PlayerSection:Toggle({ Name = "Bypass Locked Cars", Flag = "LockedCars_TheBronx", Default = false, callback = function(v) Config.TheBronx.PlayerModifications.BypassLockedCars = v end })
 PlayerSection:Toggle({ Name = "Keep Items On Death", Flag = "AntiLoseItems_TheBronx", Default = false, callback = function(v) Config.TheBronx.PlayerModifications.AntiLoseItems = v end })
 PlayerSection:Toggle({ Name = "Anti Camera Shake", Flag = "CameraBobbing_TheBronx", Default = false, callback = function(v) Config.TheBronx.PlayerModifications.DisableCameraBobbing = v end })
@@ -1512,11 +1662,31 @@ end
 Player2Section:Slider({ Name = "Walk Speed", Min = 1, Max = 400, Increment = 1, Default = 50, Flag = "walk_speed", Callback = function(v) speed = v end })
 Player2Section:Slider({ Name = "Jump Height", Min = 1, Max = 100, Increment = 1, Default = 13, Flag = "jump_value", Callback = function(v) JumpValue = v; if JumpEnabled then applyJump() end end })
 
--- Interfaces
+-- Interfaces + Megaphone List helper
+local guiMap = {
+	["Megaphone List"] = { gui = "Bronx MessageList", target = "Holder", property = "Visible" }
+}
+
+local function setMegaphoneListVisible(visible)
+	local entry = guiMap["Megaphone List"]
+	if not entry then return end
+	local pgui = LocalPlayer:FindFirstChild("PlayerGui")
+	local gui = pgui and pgui:FindFirstChild(entry.gui)
+	if gui then
+		if not gui.Enabled and visible then
+			gui.Enabled = true
+		end
+		local holder = gui:FindFirstChild(entry.target, true)
+		if holder and entry.property then
+			holder[entry.property] = visible
+		end
+	end
+end
+
 do
 	local AllowedUIs = {
 		"ATM GUI", "Bronx Market 2", "Bronx CLOTHING", "5TH SHOP", "6TH SHOP",
-		"ThaShop", "ShopGUI", "NewShopGUI", "Bronx TATTOOS", "Bronx PAWNING"
+		"ThaShop", "ShopGUI", "NewShopGUI", "Bronx TATTOOS", "Bronx PAWNING", "Megaphone List"
 	}
 	local OpenedATM = nil
 
@@ -1526,8 +1696,12 @@ do
 			if existingATM then existingATM:Destroy() end
 			OpenedATM = nil
 			for _, uiName in ipairs(AllowedUIs) do
-				local gui = LocalPlayer.PlayerGui:FindFirstChild(uiName)
-				if gui and uiName ~= "ATM GUI" then gui.Enabled = false end
+				if uiName == "Megaphone List" then
+					setMegaphoneListVisible(false)
+				elseif uiName ~= "ATM GUI" then
+					local gui = LocalPlayer.PlayerGui:FindFirstChild(uiName)
+					if gui then gui.Enabled = false end
+				end
 			end
 		end)
 	end
@@ -1536,7 +1710,9 @@ do
 		if not value then return end
 		closeEverything()
 		pcall(function()
-			if value == "ATM GUI" then
+			if value == "Megaphone List" then
+				setMegaphoneListVisible(true)
+			elseif value == "ATM GUI" then
 				local assets = Lighting:FindFirstChild("Assets")
 				local guiFolder = assets and assets:FindFirstChild("GUI")
 				local atmTarget = guiFolder and guiFolder:FindFirstChild("ATMGui")
@@ -2007,7 +2183,7 @@ AutoFarms:Toggle({
 	end
 })
 
--- Duplicate Section: Wait 1 sec then fire SRT_SafeDupeUI code
+-- Duplicate Section: Opens SRT_AutoDupeUI (Blank = Infinite loop, Number = Exact run count)
 local function LaunchSafeDupeUI()
 	local Players = game:GetService("Players")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -2017,8 +2193,8 @@ local function LaunchSafeDupeUI()
 	local LocalPlayer = Players.LocalPlayer
 	local playerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-	if playerGui:FindFirstChild("SRT_SafeDupeUI") then
-		playerGui.SRT_SafeDupeUI:Destroy()
+	if playerGui:FindFirstChild("SRT_AutoDupeUI") then
+		playerGui.SRT_AutoDupeUI:Destroy()
 	end
 
 	getgenv().SwimMethod = false
@@ -2026,8 +2202,25 @@ local function LaunchSafeDupeUI()
 
 	local Cooldown = false
 	local AutoSafeDupe = false
+	local AutoRunId = 0
 
-	getgenv().ResetSafeDupeState = function()
+	local RED_ACCENT = Color3.fromRGB(185, 30, 30)
+	local RED_BRIGHT = Color3.fromRGB(215, 45, 45)
+	local DARK_BG = Color3.fromRGB(10, 10, 10)
+	local PANEL_BG = Color3.fromRGB(18, 12, 12)
+	local BTN_BG = Color3.fromRGB(24, 14, 14)
+	local ACTIVE_RED_BG = Color3.fromRGB(145, 22, 22)
+	local TEXT_WHITE = Color3.fromRGB(235, 235, 235)
+	local TEXT_MUTED = Color3.fromRGB(185, 175, 175)
+
+	local function styleText(obj)
+		if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+			obj.TextStrokeTransparency = 1
+		end
+	end
+
+	getgenv().ResetAutoDupeState = function()
+		AutoRunId += 1
 		Cooldown = false
 		AutoSafeDupe = false
 		getgenv().SwimMethod = false
@@ -2077,9 +2270,8 @@ local function LaunchSafeDupeUI()
 		return true
 	end
 
-	-- Build Standalone ScreenGui
 	local screenGui = TrackInst(Instance.new("ScreenGui"))
-	screenGui.Name = "SRT_SafeDupeUI"
+	screenGui.Name = "SRT_AutoDupeUI"
 	screenGui.ResetOnSpawn = false
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.DisplayOrder = 999
@@ -2087,9 +2279,9 @@ local function LaunchSafeDupeUI()
 
 	local mainFrame = Instance.new("Frame")
 	mainFrame.Name = "MainFrame"
-	mainFrame.Size = UDim2.new(0, 260, 0, 185)
-	mainFrame.Position = UDim2.new(0.5, -130, 0.5, -92)
-	mainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	mainFrame.Size = UDim2.new(0, 260, 0, 232)
+	mainFrame.Position = UDim2.new(0.5, -130, 0.5, -116)
+	mainFrame.BackgroundColor3 = DARK_BG
 	mainFrame.BorderSizePixel = 0
 	mainFrame.Active = true
 	mainFrame.Parent = screenGui
@@ -2099,14 +2291,14 @@ local function LaunchSafeDupeUI()
 	mainCorner.Parent = mainFrame
 
 	local mainStroke = Instance.new("UIStroke")
-	mainStroke.Color = Color3.fromRGB(255, 255, 255)
-	mainStroke.Thickness = 1.5
+	mainStroke.Color = RED_BRIGHT
+	mainStroke.Thickness = 2
 	mainStroke.Parent = mainFrame
 
 	local topBar = Instance.new("Frame")
 	topBar.Name = "TopBar"
 	topBar.Size = UDim2.new(1, 0, 0, 34)
-	topBar.BackgroundColor3 = Color3.fromRGB(12, 12, 12)
+	topBar.BackgroundColor3 = PANEL_BG
 	topBar.BorderSizePixel = 0
 	topBar.Parent = mainFrame
 
@@ -2118,37 +2310,38 @@ local function LaunchSafeDupeUI()
 	titleLabel.Size = UDim2.new(1, -40, 1, 0)
 	titleLabel.Position = UDim2.new(0, 12, 0, 0)
 	titleLabel.BackgroundTransparency = 1
-	titleLabel.Text = "SRT.gg | Safe Dupe"
-	titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	titleLabel.Text = "SRT.gg | Auto Dupe"
+	titleLabel.TextColor3 = TEXT_WHITE
 	titleLabel.Font = Enum.Font.GothamBold
-	titleLabel.TextSize = 14
+	titleLabel.TextSize = 13
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 	titleLabel.Parent = topBar
+	styleText(titleLabel)
 
 	local closeBtn = Instance.new("TextButton")
 	closeBtn.Size = UDim2.new(0, 24, 0, 24)
 	closeBtn.Position = UDim2.new(1, -30, 0.5, -12)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+	closeBtn.BackgroundColor3 = BTN_BG
 	closeBtn.Text = "X"
-	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	closeBtn.TextColor3 = TEXT_WHITE
 	closeBtn.Font = Enum.Font.GothamBold
 	closeBtn.TextSize = 12
 	closeBtn.Parent = topBar
+	styleText(closeBtn)
 
 	local closeCorner = Instance.new("UICorner")
 	closeCorner.CornerRadius = UDim.new(0, 5)
 	closeCorner.Parent = closeBtn
 
 	local closeStroke = Instance.new("UIStroke")
-	closeStroke.Color = Color3.fromRGB(255, 255, 255)
-	closeStroke.Thickness = 1
+	closeStroke.Color = RED_ACCENT
+	closeStroke.Thickness = 1.2
 	closeStroke.Parent = closeBtn
 
 	closeBtn.MouseButton1Click:Connect(function()
 		screenGui.Enabled = false
 	end)
 
-	-- Dragging Logic (Mouse + Touch)
 	do
 		local dragging = false
 		local dragInput, dragStart, startPos
@@ -2198,8 +2391,8 @@ local function LaunchSafeDupeUI()
 	end))
 
 	local bodyFrame = Instance.new("Frame")
-	bodyFrame.Size = UDim2.new(1, -24, 1, -46)
-	bodyFrame.Position = UDim2.new(0, 12, 0, 40)
+	bodyFrame.Size = UDim2.new(1, -20, 1, -44)
+	bodyFrame.Position = UDim2.new(0, 10, 0, 38)
 	bodyFrame.BackgroundTransparency = 1
 	bodyFrame.Parent = mainFrame
 
@@ -2208,11 +2401,13 @@ local function LaunchSafeDupeUI()
 	statusLabel.Position = UDim2.new(0, 0, 1, -22)
 	statusLabel.BackgroundTransparency = 1
 	statusLabel.Text = "Status: Ready (Equip a tool)"
-	statusLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
+	statusLabel.TextColor3 = TEXT_MUTED
 	statusLabel.Font = Enum.Font.Gotham
 	statusLabel.TextSize = 11
+	statusLabel.TextXAlignment = Enum.TextXAlignment.Left
 	statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	statusLabel.Parent = bodyFrame
+	styleText(statusLabel)
 
 	local function setStatus(msg)
 		statusLabel.Text = "Status: " .. tostring(msg)
@@ -2220,55 +2415,109 @@ local function LaunchSafeDupeUI()
 
 	local autoToggleBtn = Instance.new("TextButton")
 	autoToggleBtn.Name = "AutoSafeDupeBtn"
-	autoToggleBtn.Size = UDim2.new(1, 0, 0, 38)
-	autoToggleBtn.Position = UDim2.new(0, 0, 0, 4)
-	autoToggleBtn.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+	autoToggleBtn.Size = UDim2.new(1, 0, 0, 34)
+	autoToggleBtn.Position = UDim2.new(0, 0, 0, 2)
+	autoToggleBtn.BackgroundColor3 = BTN_BG
 	autoToggleBtn.Text = "Auto Safe Dupe: OFF"
-	autoToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	autoToggleBtn.TextColor3 = TEXT_WHITE
 	autoToggleBtn.Font = Enum.Font.GothamBold
-	autoToggleBtn.TextSize = 13
+	autoToggleBtn.TextSize = 12
 	autoToggleBtn.Active = true
 	autoToggleBtn.Parent = bodyFrame
+	styleText(autoToggleBtn)
 
 	local autoCorner = Instance.new("UICorner")
 	autoCorner.CornerRadius = UDim.new(0, 6)
 	autoCorner.Parent = autoToggleBtn
 
 	local autoStroke = Instance.new("UIStroke")
-	autoStroke.Color = Color3.fromRGB(255, 255, 255)
-	autoStroke.Thickness = 1
+	autoStroke.Color = RED_ACCENT
+	autoStroke.Thickness = 1.2
 	autoStroke.Parent = autoToggleBtn
+
+	-- Blank = Infinite loop; Number (e.g. 1) = Run exact count then stop
+	local autoCountBox = Instance.new("TextBox")
+	autoCountBox.Name = "AutoCountBox"
+	autoCountBox.Size = UDim2.new(1, 0, 0, 28)
+	autoCountBox.Position = UDim2.new(0, 0, 0, 42)
+	autoCountBox.BackgroundColor3 = PANEL_BG
+	autoCountBox.Text = ""
+	autoCountBox.PlaceholderText = "Blank = Infinite | Number = Count"
+	autoCountBox.PlaceholderColor3 = TEXT_MUTED
+	autoCountBox.TextColor3 = TEXT_WHITE
+	autoCountBox.Font = Enum.Font.GothamBold
+	autoCountBox.TextSize = 12
+	autoCountBox.ClearTextOnFocus = false
+	autoCountBox.Parent = bodyFrame
+	styleText(autoCountBox)
+
+	local countCorner = Instance.new("UICorner")
+	countCorner.CornerRadius = UDim.new(0, 6)
+	countCorner.Parent = autoCountBox
+
+	local countStroke = Instance.new("UIStroke")
+	countStroke.Color = RED_ACCENT
+	countStroke.Thickness = 1.2
+	countStroke.Parent = autoCountBox
 
 	local runOnceBtn = Instance.new("TextButton")
 	runOnceBtn.Name = "RunSafeDupeBtn"
-	runOnceBtn.Size = UDim2.new(1, 0, 0, 38)
-	runOnceBtn.Position = UDim2.new(0, 0, 0, 50)
-	runOnceBtn.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+	runOnceBtn.Size = UDim2.new(1, 0, 0, 34)
+	runOnceBtn.Position = UDim2.new(0, 0, 0, 76)
+	runOnceBtn.BackgroundColor3 = BTN_BG
 	runOnceBtn.Text = "Run Safe Dupe"
-	runOnceBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	runOnceBtn.TextColor3 = TEXT_WHITE
 	runOnceBtn.Font = Enum.Font.GothamBold
-	runOnceBtn.TextSize = 13
+	runOnceBtn.TextSize = 12
 	runOnceBtn.Active = true
 	runOnceBtn.Parent = bodyFrame
+	styleText(runOnceBtn)
 
 	local runCorner = Instance.new("UICorner")
 	runCorner.CornerRadius = UDim.new(0, 6)
 	runCorner.Parent = runOnceBtn
 
 	local runStroke = Instance.new("UIStroke")
-	runStroke.Color = Color3.fromRGB(255, 255, 255)
-	runStroke.Thickness = 1
+	runStroke.Color = RED_ACCENT
+	runStroke.Thickness = 1.2
 	runStroke.Parent = runOnceBtn
+
+	-- Returns nil when empty/whitespace (infinite loop), or integer >= 1 when a number is entered
+	local function getTargetCountOrInfinite()
+		local trimmed = autoCountBox.Text:match("^%s*(.-)%s*$")
+		if not trimmed or trimmed == "" then
+			return nil
+		end
+		local rawDigits = trimmed:match("%d+")
+		local num = tonumber(rawDigits)
+		if not num or num < 1 then
+			return nil
+		end
+		num = math.floor(num)
+		autoCountBox.Text = tostring(num)
+		return num
+	end
+
+	autoCountBox.FocusLost:Connect(function()
+		local trimmed = autoCountBox.Text:match("^%s*(.-)%s*$")
+		if trimmed and trimmed ~= "" then
+			local rawDigits = trimmed:match("%d+")
+			local num = tonumber(rawDigits)
+			if num and num >= 1 then
+				autoCountBox.Text = tostring(math.floor(num))
+			end
+		end
+	end)
 
 	local function updateAutoButtonVisual()
 		if AutoSafeDupe then
 			autoToggleBtn.Text = "Auto Safe Dupe: ON"
-			autoToggleBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-			autoToggleBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
+			autoToggleBtn.BackgroundColor3 = ACTIVE_RED_BG
+			autoToggleBtn.TextColor3 = TEXT_WHITE
 		else
 			autoToggleBtn.Text = "Auto Safe Dupe: OFF"
-			autoToggleBtn.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
-			autoToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+			autoToggleBtn.BackgroundColor3 = BTN_BG
+			autoToggleBtn.TextColor3 = TEXT_WHITE
 		end
 	end
 
@@ -2321,7 +2570,7 @@ local function LaunchSafeDupeUI()
 			end)
 		end
 
-		task.wait(2)
+		task.wait(1.7)
 
 		if backpackRemote then
 			pcall(function() backpackRemote:InvokeServer("Grab", toolName) end)
@@ -2338,35 +2587,61 @@ local function LaunchSafeDupeUI()
 	end
 
 	autoToggleBtn.MouseButton1Click:Connect(function()
-		AutoSafeDupe = not AutoSafeDupe
-		updateAutoButtonVisual()
-
-		if not AutoSafeDupe then
+		if AutoSafeDupe then
+			AutoSafeDupe = false
+			AutoRunId += 1
+			updateAutoButtonVisual()
 			setStatus("Auto Safe Dupe stopped")
 			return
 		end
 
-		setStatus("Auto Safe Dupe started")
-		task.spawn(function()
-			while _SRT_Active and AutoSafeDupe do
-				if Cooldown then
-					task.wait(0.1)
-					continue
-				end
+		if Cooldown then
+			setStatus("Busy — wait or reset state")
+			return
+		end
 
-				Cooldown = true
-				local ok, err = pcall(function()
+		local targetCount = getTargetCountOrInfinite()
+		local isInfinite = (targetCount == nil)
+
+		AutoSafeDupe = true
+		AutoRunId += 1
+		local currentRunId = AutoRunId
+		updateAutoButtonVisual()
+		setStatus(isInfinite and "Auto Safe Dupe started (Infinite)" or ("Auto Safe Dupe started (0/" .. targetCount .. ")"))
+
+		task.spawn(function()
+			local completed = 0
+			Cooldown = true
+
+			local ok, err = pcall(function()
+				while _SRT_Active and AutoSafeDupe and AutoRunId == currentRunId and (isInfinite or completed < targetCount) do
 					local char = LocalPlayer.Character
 					local tool = char and char:FindFirstChildOfClass("Tool")
 					if not tool then
 						setStatus("Equip a tool first")
-						AutoSafeDupe = false
-						updateAutoButtonVisual()
-						return
+						break
 					end
 
 					local toolName = tool.Name
-					runSingleSafeDupe(toolName)
+					setStatus(isInfinite
+						and ("Infinite run #" .. (completed + 1) .. " (" .. toolName .. ")")
+						or ("Running " .. (completed + 1) .. "/" .. targetCount .. " (" .. toolName .. ")")
+					)
+
+					local success = runSingleSafeDupe(toolName)
+					if not success or not AutoSafeDupe or AutoRunId ~= currentRunId then
+						break
+					end
+
+					completed += 1
+					setStatus(isInfinite
+						and ("Done #" .. completed .. " (" .. toolName .. ")")
+						or ("Done " .. completed .. "/" .. targetCount .. " (" .. toolName .. ")")
+					)
+
+					if not isInfinite and completed >= targetCount then
+						break
+					end
 
 					task.wait(0.5)
 					local bpTool = LocalPlayer.Backpack:FindFirstChild(toolName)
@@ -2374,18 +2649,22 @@ local function LaunchSafeDupeUI()
 					if bpTool and hum then
 						pcall(function() hum:EquipTool(bpTool) end)
 					end
-				end)
 
-				Cooldown = false
-				getgenv().SwimMethod = false
+					task.wait(0.2)
+				end
+			end)
+
+			Cooldown = false
+			getgenv().SwimMethod = false
+
+			if AutoRunId == currentRunId then
+				AutoSafeDupe = false
+				updateAutoButtonVisual()
 				if not ok then
 					setStatus("Error: " .. tostring(err))
-					AutoSafeDupe = false
-					updateAutoButtonVisual()
-					break
+				elseif not isInfinite and completed >= targetCount then
+					setStatus("Finished " .. completed .. "/" .. targetCount .. " — Stopped")
 				end
-
-				task.wait(3)
 			end
 		end)
 	end)
@@ -4763,6 +5042,8 @@ do
 	local SafeSection = ExtraTab:Section({ Name = "Safe Actions", Side = "Left" })
 
 	local SelectedTakeItem
+	local AutoTakeSelectedEnabled = false
+
 	local TakeDropdown = SafeSection:Dropdown({
 		Name = "Select Item",
 		Options = {},
@@ -4778,6 +5059,57 @@ do
 		if TakeDropdown and TakeDropdown.RefreshOptions then TakeDropdown.RefreshOptions(items) end
 	end
 
+	local function TakeSelectedItemAction(notify)
+		if not SelectedTakeItem then
+			if notify then
+				Library.Notifications:Create({ Name = "No item selected!", LifeTime = 3 })
+			end
+			return
+		end
+
+		local Safe = GetTargetSafe()
+		if not Safe then
+			if notify then
+				Library.Notifications:Create({ Name = "Safe Not Found (HomeDoorSS[86].Safe)", LifeTime = 3 })
+			end
+			return
+		end
+
+		local HRP = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		local SafeCF = GetSafeCFrame(Safe)
+		if not HRP or not SafeCF then return end
+
+		local OldCFrame = HRP.CFrame
+		pcall(FastTP, SafeCF * CFrame.new(0, 2.5, 0))
+		task.wait(0.2)
+		if ReplicatedStorage:FindFirstChild("Inventory") then
+			pcall(function() ReplicatedStorage.Inventory:FireServer("Change", SelectedTakeItem, "Inv", Safe) end)
+		end
+		task.delay(0.1, RefreshTakeDropdown)
+		task.wait(0.1)
+		pcall(FastTP, OldCFrame)
+		if notify then
+			Library.Notifications:Create({ Name = "Successfully took " .. SelectedTakeItem .. " from safe!", LifeTime = 3 })
+		end
+	end
+
+	SafeSection:Toggle({
+		Name = "Auto Take Selected Item",
+		Flag = "AutoTakeSelectedItem_TheBronx",
+		Default = false,
+		callback = function(state)
+			AutoTakeSelectedEnabled = state
+			if not state then return end
+
+			task.spawn(LPH_NO_VIRTUALIZE(function()
+				while _SRT_Active and AutoTakeSelectedEnabled do
+					TakeSelectedItemAction(false)
+					task.wait(1.1)
+				end
+			end))
+		end
+	})
+
 	SafeSection:Button({
 		Name = "Take Selected Item",
 		Callback = function()
@@ -4786,26 +5118,7 @@ do
 				return
 			end
 			task.spawn(LPH_NO_VIRTUALIZE(function()
-				local Safe = GetTargetSafe()
-				if not Safe then
-					Library.Notifications:Create({ Name = "Safe Not Found (HomeDoorSS[86].Safe)", LifeTime = 3 })
-					return
-				end
-
-				local HRP = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-				local SafeCF = GetSafeCFrame(Safe)
-				if not HRP or not SafeCF then return end
-
-				local OldCFrame = HRP.CFrame
-				pcall(FastTP, SafeCF * CFrame.new(0, 2.5, 0))
-				task.wait(0.2)
-				if ReplicatedStorage:FindFirstChild("Inventory") then
-					pcall(function() ReplicatedStorage.Inventory:FireServer("Change", SelectedTakeItem, "Inv", Safe) end)
-				end
-				task.delay(0.1, RefreshTakeDropdown)
-				task.wait(0.1)
-				pcall(FastTP, OldCFrame)
-				Library.Notifications:Create({ Name = "Successfully took " .. SelectedTakeItem .. " from safe!", LifeTime = 3 })
+				TakeSelectedItemAction(true)
 			end))
 		end
 	})
@@ -5205,6 +5518,143 @@ do
 
 	-- Troll % Misc
 	local TrollSection = ExtraTab:Section({ Name = "Troll % Misc", Side = "Left" })
+
+	TrollSection:Toggle({
+		Name = "Megaphone",
+		Flag = "MegaphoneList_Troll",
+		Default = false,
+		callback = function(state)
+			setMegaphoneListVisible(state)
+		end
+	})
+
+	do
+		local RING_INTERVAL = 1
+		local ALLOW_KEYWORDS = { "doorbell", "bell", "ring" }
+		local BLOCK_KEYWORDS = {
+			"pickup", "pick_up", "pick up", "collect", "grab", "loot", "item",
+			"take", "steal", "drop", "sellgold", "sell_gold", "sell gold", "kick"
+		}
+
+		getgenv().RingBellLoop = false
+		getgenv().RingOnlyRunId = getgenv().RingOnlyRunId or 0
+
+		local function containsAny(text, list)
+			local lower = string.lower(text)
+			for _, kw in ipairs(list) do
+				if string.find(lower, kw, 1, true) then
+					return true
+				end
+			end
+			return false
+		end
+
+		local function getTriggerText(obj)
+			if obj:IsA("ProximityPrompt") then
+				return table.concat({
+					obj.Name,
+					obj.ActionText,
+					obj.ObjectText,
+					obj:GetFullName(),
+					obj.Parent and obj.Parent:GetFullName() or ""
+				}, " ")
+			elseif obj:IsA("ClickDetector") then
+				return table.concat({
+					obj.Name,
+					obj:GetFullName(),
+					obj.Parent and obj.Parent:GetFullName() or ""
+				}, " ")
+			end
+			return ""
+		end
+
+		local function isRingOnlyTrigger(obj, runId)
+			if not _SRT_Active or not getgenv().RingBellLoop or getgenv().RingOnlyRunId ~= runId then
+				return false
+			end
+			if not (obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector")) then
+				return false
+			end
+			local combinedText = getTriggerText(obj)
+			if containsAny(combinedText, BLOCK_KEYWORDS) then
+				return false
+			end
+			return containsAny(combinedText, ALLOW_KEYWORDS)
+		end
+
+		local function getRingTriggers(runId)
+			local prompts = {}
+			local detectors = {}
+			for _, obj in ipairs(Workspace:GetDescendants()) do
+				if not _SRT_Active or not getgenv().RingBellLoop or getgenv().RingOnlyRunId ~= runId then
+					return {}, {}
+				end
+				if isRingOnlyTrigger(obj, runId) then
+					if obj:IsA("ProximityPrompt") then
+						table.insert(prompts, obj)
+					elseif obj:IsA("ClickDetector") then
+						table.insert(detectors, obj)
+					end
+				end
+			end
+			return prompts, detectors
+		end
+
+		local hasPromptFn = typeof(fireproximityprompt) == "function"
+		local clickFn = typeof(fireclickdetector) == "function" and fireclickdetector
+			or (typeof(click_detector) == "function" and click_detector or nil)
+
+		TrollSection:Toggle({
+			Name = "Ring Bell Sound",
+			Flag = "RingBellSound_Troll",
+			Default = false,
+			callback = function(state)
+				if state then
+					getgenv().RingBellLoop = true
+					getgenv().RingOnlyRunId = (getgenv().RingOnlyRunId or 0) + 1
+					local myRunId = getgenv().RingOnlyRunId
+
+					task.spawn(function()
+						while _SRT_Active and getgenv().RingBellLoop and getgenv().RingOnlyRunId == myRunId do
+							local prompts, detectors = getRingTriggers(myRunId)
+
+							if hasPromptFn then
+								for _, prompt in ipairs(prompts) do
+									if not _SRT_Active or not getgenv().RingBellLoop or getgenv().RingOnlyRunId ~= myRunId then
+										break
+									end
+									if prompt and prompt.Parent and prompt.Enabled then
+										pcall(fireproximityprompt, prompt)
+									end
+								end
+							end
+
+							if clickFn then
+								for _, det in ipairs(detectors) do
+									if not _SRT_Active or not getgenv().RingBellLoop or getgenv().RingOnlyRunId ~= myRunId then
+										break
+									end
+									if det and det.Parent then
+										pcall(clickFn, det)
+									end
+								end
+							end
+
+							local elapsed = 0
+							while _SRT_Active and getgenv().RingBellLoop and getgenv().RingOnlyRunId == myRunId and elapsed < RING_INTERVAL do
+								local step = math.min(0.05, RING_INTERVAL - elapsed)
+								task.wait(step)
+								elapsed += step
+							end
+						end
+					end)
+				else
+					getgenv().RingBellLoop = false
+					getgenv().RingOnlyRunId = (getgenv().RingOnlyRunId or 0) + 1
+				end
+			end
+		})
+	end
 
 	TrollSection:Toggle({
 		Name = "Loop Break Glass",
