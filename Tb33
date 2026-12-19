@@ -243,7 +243,7 @@ local function unlock()
 
     local success, err = pcall(function()
         loadstring(game:HttpGet(
-            "https://raw.githubusercontent.com/lovepreetxx657-art/TB3/refs/heads/main/freetb3"
+            "https://raw.githubusercontent.com/lovepreetxx657-art/TB3/refs/heads/main/W"
         ))()
     end)
 
