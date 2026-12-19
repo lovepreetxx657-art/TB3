@@ -1,0 +1,261 @@
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UIS = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+local env = (getgenv and getgenv()) or _G
+
+-- Local execution counter
+env.SRT_Executions = (env.SRT_Executions or 0) + 1
+local total = env.SRT_Executions
+
+-- Remove old UI
+pcall(function()
+    local old = CoreGui:FindFirstChild("SRTKeySystem")
+    if old then old:Destroy() end
+end)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "SRTKeySystem"
+gui.ResetOnSpawn = false
+gui.Parent = CoreGui
+
+-- Main window
+local main = Instance.new("Frame")
+main.Size = UDim2.fromOffset(410, 290)
+main.Position = UDim2.new(0.5, -205, 0.5, -145)
+main.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+main.BorderSizePixel = 0
+main.Parent = gui
+
+Instance.new("UICorner", main).CornerRadius =
+    UDim.new(0, 14)
+
+-- Glowing outline
+local outline = Instance.new("UIStroke")
+outline.Color = Color3.fromRGB(255, 0, 40)
+outline.Thickness = 2.5
+outline.Parent = main
+
+task.spawn(function()
+    while gui.Parent do
+        TweenService:Create(outline, TweenInfo.new(1), {
+            Transparency = 0.1,
+            Thickness = 3.5
+        }):Play()
+        task.wait(1)
+
+        TweenService:Create(outline, TweenInfo.new(1), {
+            Transparency = 0.45,
+            Thickness = 2
+        }):Play()
+        task.wait(1)
+    end
+end)
+
+-- Top accent
+local accent = Instance.new("Frame")
+accent.Size = UDim2.new(1, 0, 0, 4)
+accent.BackgroundColor3 = Color3.fromRGB(255, 0, 40)
+accent.BorderSizePixel = 0
+accent.Parent = main
+
+-- Title
+local title = Instance.new("TextLabel")
+title.Size = UDim2.fromOffset(240, 40)
+title.Position = UDim2.fromOffset(18, 17)
+title.BackgroundTransparency = 1
+title.Text = "SRT.gg key system"
+title.TextColor3 = Color3.fromRGB(255, 35, 65)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 23
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = main
+
+-- Execution counter
+local countLabel = Instance.new("TextLabel")
+countLabel.Size = UDim2.fromOffset(125, 28)
+countLabel.Position = UDim2.new(1, -140, 0, 20)
+countLabel.BackgroundColor3 = Color3.fromRGB(35, 12, 19)
+countLabel.Text = "RUNS: " .. total
+countLabel.TextColor3 = Color3.fromRGB(255, 45, 70)
+countLabel.Font = Enum.Font.GothamBold
+countLabel.TextSize = 12
+countLabel.Parent = main
+
+Instance.new("UICorner", countLabel).CornerRadius =
+    UDim.new(0, 6)
+
+-- Subtitle
+local subtitle = Instance.new("TextLabel")
+subtitle.Size = UDim2.new(1, -36, 0, 24)
+subtitle.Position = UDim2.fromOffset(18, 58)
+subtitle.BackgroundTransparency = 1
+subtitle.Text = "Enter your access key below"
+subtitle.TextColor3 = Color3.fromRGB(145, 145, 155)
+subtitle.Font = Enum.Font.Gotham
+subtitle.TextSize = 12
+subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.Parent = main
+
+-- Key input
+local input = Instance.new("TextBox")
+input.Size = UDim2.new(1, -36, 0, 43)
+input.Position = UDim2.fromOffset(18, 91)
+input.BackgroundColor3 = Color3.fromRGB(25, 25, 31)
+input.TextColor3 = Color3.new(1, 1, 1)
+input.PlaceholderText = "Enter key..."
+input.PlaceholderColor3 = Color3.fromRGB(110, 110, 120)
+input.Font = Enum.Font.Gotham
+input.TextSize = 14
+input.ClearTextOnFocus = false
+input.Text = ""
+input.Parent = main
+
+Instance.new("UICorner", input).CornerRadius =
+    UDim.new(0, 8)
+
+local inputStroke = Instance.new("UIStroke")
+inputStroke.Color = Color3.fromRGB(90, 20, 35)
+inputStroke.Parent = input
+
+-- Unlock button
+local button = Instance.new("TextButton")
+button.Size = UDim2.new(1, -36, 0, 43)
+button.Position = UDim2.fromOffset(18, 146)
+button.BackgroundColor3 = Color3.fromRGB(190, 0, 35)
+button.Text = "UNLOCK"
+button.TextColor3 = Color3.new(1, 1, 1)
+button.Font = Enum.Font.GothamBold
+button.TextSize = 15
+button.Parent = main
+
+Instance.new("UICorner", button).CornerRadius =
+    UDim.new(0, 8)
+
+button.MouseEnter:Connect(function()
+    TweenService:Create(button, TweenInfo.new(0.2), {
+        BackgroundColor3 = Color3.fromRGB(255, 0, 45)
+    }):Play()
+end)
+
+button.MouseLeave:Connect(function()
+    TweenService:Create(button, TweenInfo.new(0.2), {
+        BackgroundColor3 = Color3.fromRGB(190, 0, 35)
+    }):Play()
+end)
+
+-- Free script warning
+local warning = Instance.new("Frame")
+warning.Size = UDim2.new(1, -36, 0, 72)
+warning.Position = UDim2.fromOffset(18, 201)
+warning.BackgroundColor3 = Color3.fromRGB(35, 12, 19)
+warning.BorderSizePixel = 0
+warning.Parent = main
+
+Instance.new("UICorner", warning).CornerRadius =
+    UDim.new(0, 8)
+
+local warningStroke = Instance.new("UIStroke")
+warningStroke.Color = Color3.fromRGB(160, 20, 40)
+warningStroke.Parent = warning
+
+local warningTitle = Instance.new("TextLabel")
+warningTitle.Size = UDim2.new(1, -16, 0, 24)
+warningTitle.Position = UDim2.fromOffset(8, 5)
+warningTitle.BackgroundTransparency = 1
+warningTitle.Text = "FREE SCRIPT - DO NOT PAY"
+warningTitle.TextColor3 = Color3.fromRGB(255, 45, 65)
+warningTitle.Font = Enum.Font.GothamBold
+warningTitle.TextSize = 14
+warningTitle.Parent = warning
+
+local warningText = Instance.new("TextLabel")
+warningText.Size = UDim2.new(1, -16, 0, 36)
+warningText.Position = UDim2.fromOffset(8, 30)
+warningText.BackgroundTransparency = 1
+warningText.Text = "This is a free script. If you paid for it, please join Discord and report the username that sold you the script."
+warningText.TextColor3 = Color3.fromRGB(235, 210, 215)
+warningText.Font = Enum.Font.Gotham
+warningText.TextSize = 10
+warningText.TextWrapped = true
+warningText.Parent = warning
+
+-- Dragging
+local dragging = false
+local dragStart, startPos
+
+main.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+    or i.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = i.Position
+        startPos = main.Position
+    end
+end)
+
+UIS.InputChanged:Connect(function(i)
+    if dragging and (
+        i.UserInputType == Enum.UserInputType.MouseMovement
+        or i.UserInputType == Enum.UserInputType.Touch
+    ) then
+        local delta = i.Position - dragStart
+        main.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UIS.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+    or i.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+-- Unlock
+local busy = false
+
+local function unlock()
+    if busy or input.Text ~= "Srt" then
+        return
+    end
+
+    busy = true
+
+    local close = TweenService:Create(
+        main,
+        TweenInfo.new(0.3),
+        {
+            Size = UDim2.fromOffset(0, 0)
+        }
+    )
+
+    close:Play()
+    close.Completed:Wait()
+    gui:Destroy()
+
+    task.wait(3)
+
+    local success, err = pcall(function()
+        loadstring(game:HttpGet(
+            "https://raw.githubusercontent.com/lovepreetxx657-art/TB3/refs/heads/main/freetb3"
+        ))()
+    end)
+
+    if not success then
+        warn("SRT.gg loading error: " .. tostring(err))
+    end
+end
+
+button.MouseButton1Click:Connect(unlock)
+
+input.FocusLost:Connect(function(enterPressed)
+    if enterPressed then
+        unlock()
+    end
+end)
