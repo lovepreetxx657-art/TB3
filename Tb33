@@ -1,5 +1,4 @@
 
-local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
@@ -10,7 +9,7 @@ local env = (getgenv and getgenv()) or _G
 env.SRT_Executions = (env.SRT_Executions or 0) + 1
 local total = env.SRT_Executions
 
--- Remove old UI
+-- Remove previous UI
 pcall(function()
     local old = CoreGui:FindFirstChild("SRTKeySystem")
     if old then old:Destroy() end
@@ -73,7 +72,7 @@ title.TextSize = 23
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = main
 
--- Execution counter
+-- Local execution counter
 local countLabel = Instance.new("TextLabel")
 countLabel.Size = UDim2.fromOffset(125, 28)
 countLabel.Position = UDim2.new(1, -140, 0, 20)
@@ -230,9 +229,7 @@ local function unlock()
     local close = TweenService:Create(
         main,
         TweenInfo.new(0.3),
-        {
-            Size = UDim2.fromOffset(0, 0)
-        }
+        {Size = UDim2.fromOffset(0, 0)}
     )
 
     close:Play()
@@ -241,6 +238,7 @@ local function unlock()
 
     task.wait(3)
 
+    -- NEW SCRIPT URL
     local success, err = pcall(function()
         loadstring(game:HttpGet(
             "https://raw.githubusercontent.com/lovepreetxx657-art/TB3/refs/heads/main/W"
