@@ -3,6 +3,188 @@ if type(getgenv().SRT_DestroyPrevious) == "function" then
 	pcall(getgenv().SRT_DestroyPrevious)
 end
 
+-- Key System Gate:
+-- 1. Wait 1 second after execution
+-- 2. Pop up a Key System UI matching the dark/red theme (Title: "Key System (do not pay for the script this is free)")
+-- 3. TextBox for key + "Unlock" button (valid key: "Srt")
+-- 4. On valid key: destroy Key System UI, wait 3 seconds, then run the full script
+do
+	local Players = game:GetService("Players")
+	local CoreGui = game:GetService("CoreGui")
+	local UserInputService = game:GetService("UserInputService")
+	local lp = Players.LocalPlayer
+
+	local function getGuiParent()
+		local parent = lp and lp:FindFirstChild("PlayerGui")
+		pcall(function()
+			if gethui then
+				local h = gethui()
+				if h then parent = h end
+			end
+		end)
+		return parent or CoreGui
+	end
+
+	task.wait(1)
+
+	local parentGui = getGuiParent()
+	if parentGui then
+		local oldKeyGui = parentGui:FindFirstChild("Srt_KeySystemUI")
+		if oldKeyGui then oldKeyGui:Destroy() end
+
+		local unlocked = false
+		local keyGui = Instance.new("ScreenGui")
+		keyGui.Name = "Srt_KeySystemUI"
+		keyGui.ResetOnSpawn = false
+		keyGui.DisplayOrder = 10001
+		keyGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		keyGui.Parent = parentGui
+
+		local frame = Instance.new("Frame")
+		frame.Name = "KeyFrame"
+		frame.Size = UDim2.new(0, 390, 0, 195)
+		frame.Position = UDim2.new(0.5, -195, 0.5, -97)
+		frame.BackgroundColor3 = Color3.fromRGB(12, 12, 14)
+		frame.BorderSizePixel = 0
+		frame.Active = true
+		frame.Parent = keyGui
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 8)
+		corner.Parent = frame
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Color3.fromRGB(255, 0, 0)
+		stroke.Thickness = 1.8
+		stroke.Parent = frame
+
+		local topBar = Instance.new("Frame")
+		topBar.Size = UDim2.new(1, 0, 0, 38)
+		topBar.BackgroundColor3 = Color3.fromRGB(22, 12, 12)
+		topBar.BorderSizePixel = 0
+		topBar.Parent = frame
+
+		local topCorner = Instance.new("UICorner")
+		topCorner.CornerRadius = UDim.new(0, 8)
+		topCorner.Parent = topBar
+
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.new(1, -16, 1, 0)
+		title.Position = UDim2.new(0, 12, 0, 0)
+		title.BackgroundTransparency = 1
+		title.Text = "Key System (do not pay for the script this is free)"
+		title.TextColor3 = Color3.fromRGB(255, 255, 255)
+		title.Font = Enum.Font.GothamBold
+		title.TextSize = 13
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		title.TextTruncate = Enum.TextTruncate.AtEnd
+		title.Parent = topBar
+
+		-- Draggable Key System UI
+		do
+			local dragging, dragInput, dragStart, startPos
+			topBar.InputBegan:Connect(function(input)
+				if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+					dragging = true
+					dragStart = input.Position
+					startPos = frame.Position
+					input.Changed:Connect(function()
+						if input.UserInputState == Enum.UserInputState.End then
+							dragging = false
+						end
+					end)
+				end
+			end)
+			topBar.InputChanged:Connect(function(input)
+				if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+					dragInput = input
+				end
+			end)
+			UserInputService.InputChanged:Connect(function(input)
+				if input == dragInput and dragging then
+					local delta = input.Position - dragStart
+					frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+				end
+			end)
+		end
+
+		local keyBox = Instance.new("TextBox")
+		keyBox.Name = "KeyBox"
+		keyBox.Size = UDim2.new(1, -28, 0, 38)
+		keyBox.Position = UDim2.new(0, 14, 0, 54)
+		keyBox.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+		keyBox.Text = ""
+		keyBox.PlaceholderText = "Enter key here..."
+		keyBox.PlaceholderColor3 = Color3.fromRGB(145, 145, 155)
+		keyBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+		keyBox.Font = Enum.Font.GothamMedium
+		keyBox.TextSize = 14
+		keyBox.ClearTextOnFocus = false
+		keyBox.Parent = frame
+
+		local boxCorner = Instance.new("UICorner")
+		boxCorner.CornerRadius = UDim.new(0, 6)
+		boxCorner.Parent = keyBox
+
+		local boxStroke = Instance.new("UIStroke")
+		boxStroke.Color = Color3.fromRGB(90, 20, 20)
+		boxStroke.Thickness = 1.2
+		boxStroke.Parent = keyBox
+
+		local unlockBtn = Instance.new("TextButton")
+		unlockBtn.Name = "UnlockButton"
+		unlockBtn.Size = UDim2.new(1, -28, 0, 40)
+		unlockBtn.Position = UDim2.new(0, 14, 0, 104)
+		unlockBtn.BackgroundColor3 = Color3.fromRGB(165, 22, 22)
+		unlockBtn.Text = "Unlock"
+		unlockBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		unlockBtn.Font = Enum.Font.GothamBold
+		unlockBtn.TextSize = 14
+		unlockBtn.Parent = frame
+
+		local btnCorner = Instance.new("UICorner")
+		btnCorner.CornerRadius = UDim.new(0, 6)
+		btnCorner.Parent = unlockBtn
+
+		local statusLbl = Instance.new("TextLabel")
+		statusLbl.Size = UDim2.new(1, -28, 0, 24)
+		statusLbl.Position = UDim2.new(0, 14, 0, 154)
+		statusLbl.BackgroundTransparency = 1
+		statusLbl.Text = "Free script — enter key to unlock"
+		statusLbl.TextColor3 = Color3.fromRGB(185, 185, 195)
+		statusLbl.Font = Enum.Font.Gotham
+		statusLbl.TextSize = 12
+		statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+		statusLbl.Parent = frame
+
+		unlockBtn.MouseButton1Click:Connect(function()
+			local entered = tostring(keyBox.Text or "")
+			if entered == "Srt" then
+				unlocked = true
+				statusLbl.TextColor3 = Color3.fromRGB(90, 255, 130)
+				statusLbl.Text = "Key accepted! Loading in 3 seconds..."
+				task.delay(0.15, function()
+					if keyGui and keyGui.Parent then
+						keyGui:Destroy()
+					end
+				end)
+			else
+				statusLbl.TextColor3 = Color3.fromRGB(255, 90, 90)
+				statusLbl.Text = "Invalid key. Try again."
+			end
+		end)
+
+		repeat
+			task.wait(0.1)
+		until unlocked
+
+		if keyGui and keyGui.Parent then
+			keyGui:Destroy()
+		end
+		task.wait(3)
+	end
+end
+
 local _SRT_Connections = {}
 local _SRT_Instances = {}
 local _SRT_Active = true
