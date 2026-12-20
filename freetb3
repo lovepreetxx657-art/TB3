@@ -5,14 +5,18 @@ end
 
 -- Key System Gate:
 -- 1. Wait 1 second after execution
--- 2. Pop up a Key System UI matching the dark/red theme (Title: "Key System (do not pay for the script this is free)")
--- 3. TextBox for key + "Unlock" button (valid key: "Srt")
+-- 2. Pop up a Key System UI matching the dark/purple theme (Title: "Key System (do not pay for the script this is free)")
+-- 3. TextBox for key + "Unlock" button (valid key: "Love")
 -- 4. On valid key: destroy Key System UI, wait 3 seconds, then run the full script
 do
 	local Players = game:GetService("Players")
 	local CoreGui = game:GetService("CoreGui")
 	local UserInputService = game:GetService("UserInputService")
 	local lp = Players.LocalPlayer
+
+	local PURPLE_ACCENT = Color3.fromRGB(168, 85, 247)
+	local PURPLE_DARK = Color3.fromRGB(109, 40, 217)
+	local PURPLE_DIM = Color3.fromRGB(76, 29, 149)
 
 	local function getGuiParent()
 		local parent = lp and lp:FindFirstChild("PlayerGui")
@@ -42,45 +46,52 @@ do
 
 		local frame = Instance.new("Frame")
 		frame.Name = "KeyFrame"
-		frame.Size = UDim2.new(0, 390, 0, 195)
-		frame.Position = UDim2.new(0.5, -195, 0.5, -97)
-		frame.BackgroundColor3 = Color3.fromRGB(12, 12, 14)
+		frame.Size = UDim2.new(0, 410, 0, 200)
+		frame.Position = UDim2.new(0.5, -205, 0.5, -100)
+		frame.BackgroundColor3 = Color3.fromRGB(14, 13, 18)
 		frame.BorderSizePixel = 0
 		frame.Active = true
 		frame.Parent = keyGui
 
 		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 8)
+		corner.CornerRadius = UDim.new(0, 10)
 		corner.Parent = frame
 
 		local stroke = Instance.new("UIStroke")
-		stroke.Color = Color3.fromRGB(255, 0, 0)
-		stroke.Thickness = 1.8
+		stroke.Color = PURPLE_ACCENT
+		stroke.Thickness = 1.6
 		stroke.Parent = frame
 
 		local topBar = Instance.new("Frame")
-		topBar.Size = UDim2.new(1, 0, 0, 38)
-		topBar.BackgroundColor3 = Color3.fromRGB(22, 12, 12)
+		topBar.Size = UDim2.new(1, 0, 0, 40)
+		topBar.BackgroundColor3 = Color3.fromRGB(24, 18, 34)
 		topBar.BorderSizePixel = 0
 		topBar.Parent = frame
 
 		local topCorner = Instance.new("UICorner")
-		topCorner.CornerRadius = UDim.new(0, 8)
+		topCorner.CornerRadius = UDim.new(0, 10)
 		topCorner.Parent = topBar
 
+		local accentLine = Instance.new("Frame")
+		accentLine.Size = UDim2.new(1, 0, 0, 1)
+		accentLine.Position = UDim2.new(0, 0, 1, -1)
+		accentLine.BackgroundColor3 = PURPLE_ACCENT
+		accentLine.BackgroundTransparency = 0.35
+		accentLine.BorderSizePixel = 0
+		accentLine.Parent = topBar
+
 		local title = Instance.new("TextLabel")
-		title.Size = UDim2.new(1, -16, 1, 0)
-		title.Position = UDim2.new(0, 12, 0, 0)
+		title.Size = UDim2.new(1, -18, 1, 0)
+		title.Position = UDim2.new(0, 14, 0, 0)
 		title.BackgroundTransparency = 1
 		title.Text = "Key System (do not pay for the script this is free)"
-		title.TextColor3 = Color3.fromRGB(255, 255, 255)
+		title.TextColor3 = Color3.fromRGB(248, 245, 255)
 		title.Font = Enum.Font.GothamBold
 		title.TextSize = 13
 		title.TextXAlignment = Enum.TextXAlignment.Left
 		title.TextTruncate = Enum.TextTruncate.AtEnd
 		title.Parent = topBar
 
-		-- Draggable Key System UI
 		do
 			local dragging, dragInput, dragStart, startPos
 			topBar.InputBegan:Connect(function(input)
@@ -111,11 +122,11 @@ do
 		local keyBox = Instance.new("TextBox")
 		keyBox.Name = "KeyBox"
 		keyBox.Size = UDim2.new(1, -28, 0, 38)
-		keyBox.Position = UDim2.new(0, 14, 0, 54)
-		keyBox.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+		keyBox.Position = UDim2.new(0, 14, 0, 56)
+		keyBox.BackgroundColor3 = Color3.fromRGB(22, 20, 30)
 		keyBox.Text = ""
 		keyBox.PlaceholderText = "Enter key here..."
-		keyBox.PlaceholderColor3 = Color3.fromRGB(145, 145, 155)
+		keyBox.PlaceholderColor3 = Color3.fromRGB(155, 148, 175)
 		keyBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 		keyBox.Font = Enum.Font.GothamMedium
 		keyBox.TextSize = 14
@@ -123,19 +134,19 @@ do
 		keyBox.Parent = frame
 
 		local boxCorner = Instance.new("UICorner")
-		boxCorner.CornerRadius = UDim.new(0, 6)
+		boxCorner.CornerRadius = UDim.new(0, 7)
 		boxCorner.Parent = keyBox
 
 		local boxStroke = Instance.new("UIStroke")
-		boxStroke.Color = Color3.fromRGB(90, 20, 20)
+		boxStroke.Color = PURPLE_DIM
 		boxStroke.Thickness = 1.2
 		boxStroke.Parent = keyBox
 
 		local unlockBtn = Instance.new("TextButton")
 		unlockBtn.Name = "UnlockButton"
 		unlockBtn.Size = UDim2.new(1, -28, 0, 40)
-		unlockBtn.Position = UDim2.new(0, 14, 0, 104)
-		unlockBtn.BackgroundColor3 = Color3.fromRGB(165, 22, 22)
+		unlockBtn.Position = UDim2.new(0, 14, 0, 106)
+		unlockBtn.BackgroundColor3 = PURPLE_DARK
 		unlockBtn.Text = "Unlock"
 		unlockBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 		unlockBtn.Font = Enum.Font.GothamBold
@@ -143,15 +154,20 @@ do
 		unlockBtn.Parent = frame
 
 		local btnCorner = Instance.new("UICorner")
-		btnCorner.CornerRadius = UDim.new(0, 6)
+		btnCorner.CornerRadius = UDim.new(0, 7)
 		btnCorner.Parent = unlockBtn
+
+		local btnStroke = Instance.new("UIStroke")
+		btnStroke.Color = PURPLE_ACCENT
+		btnStroke.Thickness = 1.1
+		btnStroke.Parent = unlockBtn
 
 		local statusLbl = Instance.new("TextLabel")
 		statusLbl.Size = UDim2.new(1, -28, 0, 24)
-		statusLbl.Position = UDim2.new(0, 14, 0, 154)
+		statusLbl.Position = UDim2.new(0, 14, 0, 158)
 		statusLbl.BackgroundTransparency = 1
 		statusLbl.Text = "Free script — enter key to unlock"
-		statusLbl.TextColor3 = Color3.fromRGB(185, 185, 195)
+		statusLbl.TextColor3 = Color3.fromRGB(190, 182, 210)
 		statusLbl.Font = Enum.Font.Gotham
 		statusLbl.TextSize = 12
 		statusLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -159,9 +175,9 @@ do
 
 		unlockBtn.MouseButton1Click:Connect(function()
 			local entered = tostring(keyBox.Text or "")
-			if entered == "Srt" then
+			if entered == "Love" then
 				unlocked = true
-				statusLbl.TextColor3 = Color3.fromRGB(90, 255, 130)
+				statusLbl.TextColor3 = Color3.fromRGB(192, 132, 252)
 				statusLbl.Text = "Key accepted! Loading in 3 seconds..."
 				task.delay(0.15, function()
 					if keyGui and keyGui.Parent then
@@ -169,7 +185,7 @@ do
 					end
 				end)
 			else
-				statusLbl.TextColor3 = Color3.fromRGB(255, 90, 90)
+				statusLbl.TextColor3 = Color3.fromRGB(255, 110, 140)
 				statusLbl.Text = "Invalid key. Try again."
 			end
 		end)
@@ -184,1428 +200,6 @@ do
 		task.wait(3)
 	end
 end
-
-local _SRT_Connections = {}
-local _SRT_Instances = {}
-local _SRT_Active = true
-
-local function TrackConn(conn)
-	if conn then
-		table.insert(_SRT_Connections, conn)
-	end
-	return conn
-end
-
-local function TrackInst(inst)
-	if inst then
-		table.insert(_SRT_Instances, inst)
-	end
-	return inst
-end
-
-getgenv().SRT_DestroyPrevious = function()
-	_SRT_Active = false
-	getgenv().SwimMethod = false
-	getgenv().NoClipEnabled = false
-	getgenv().TrashLoopRunning = false
-	getgenv().FlingAll = false
-	getgenv()._breakGlassLoop = false
-	getgenv().RingBellLoop = false
-	getgenv().RingOnlyRunId = (getgenv().RingOnlyRunId or 0) + 1
-	_G.RainbowCarEnabled = false
-
-	pcall(function()
-		local lp = game:GetService("Players").LocalPlayer
-		local pgui = lp and lp:FindFirstChild("PlayerGui")
-		if pgui then
-			local autoDupeGui = pgui:FindFirstChild("SRT_AutoDupeUI")
-			if autoDupeGui then autoDupeGui:Destroy() end
-			local msgList = pgui:FindFirstChild("Bronx MessageList")
-			if msgList and msgList:FindFirstChild("Holder") then
-				msgList.Holder.Visible = false
-			end
-		end
-	end)
-
-	for _, conn in ipairs(_SRT_Connections) do
-		pcall(function()
-			if conn and conn.Disconnect then
-				conn:Disconnect()
-			end
-		end)
-	end
-	table.clear(_SRT_Connections)
-
-	for _, inst in ipairs(_SRT_Instances) do
-		pcall(function()
-			if inst and inst.Parent then
-				inst:Destroy()
-			end
-		end)
-	end
-	table.clear(_SRT_Instances)
-end
-
--- Load Evenesce UI Library + Adapter for SRT.gg
-local RawLibrary
-pcall(function()
-	RawLibrary = loadstring(game:HttpGet("https://raw.githubusercontent.com/chromatiks/evenesce/refs/heads/main/library.lua"))()
-end)
-
-local function NormalizeCallback(opts)
-	if type(opts) ~= "table" then return opts end
-	if opts.Callback == nil and type(opts.callback) == "function" then
-		opts.Callback = opts.callback
-	end
-	return opts
-end
-
-local function NormalizeIcon(icon)
-	if type(icon) ~= "string" then return icon end
-	local digits = icon:match("^rbxassetid://(%d+)$") or icon:match("^(%d+)$")
-	return digits or icon
-end
-
-local function WrapSection(sec)
-	if not sec then
-		local stub = {}
-		function stub:Toggle() return { Keybind = function() end, Extra = function() return stub end } end
-		function stub:Slider() end
-		function stub:Dropdown() return { RefreshOptions = function() end } end
-		function stub:Button() end
-		function stub:Label() end
-		function stub:Textbox() return { Get = function() return "" end } end
-		return stub
-	end
-
-	local wrapper = setmetatable({ _raw = sec }, {
-		__index = function(_, k)
-			local v = sec[k]
-			if type(v) == "function" then
-				return function(_, ...)
-					return v(sec, ...)
-				end
-			end
-			return v
-		end
-	})
-
-	function wrapper:Toggle(opts)
-		opts = NormalizeCallback(opts or {})
-		local ok, ctrl = pcall(function() return sec:Toggle(opts) end)
-		if not ok or not ctrl then
-			return { Keybind = function() end, Extra = function() return wrapper end }
-		end
-		return ctrl
-	end
-
-	function wrapper:Slider(opts)
-		opts = NormalizeCallback(opts or {})
-		if opts.Float == nil and opts.Decimal ~= nil then opts.Float = opts.Decimal end
-		if opts.Float == nil and opts.Intervals ~= nil then opts.Float = opts.Intervals end
-		if opts.Float == nil and opts.Increment ~= nil then opts.Float = opts.Increment end
-		pcall(function() return sec:Slider(opts) end)
-	end
-
-	function wrapper:Dropdown(opts)
-		opts = NormalizeCallback(opts or {})
-		local ok, dd = pcall(function() return sec:Dropdown(opts) end)
-		if ok and dd then
-			if not dd.RefreshOptions then
-				function dd:RefreshOptions(newOpts)
-					if type(dd.Refresh) == "function" then
-						pcall(dd.Refresh, dd, newOpts)
-					elseif type(dd.SetOptions) == "function" then
-						pcall(dd.SetOptions, dd, newOpts)
-					end
-				end
-			end
-			return dd
-		end
-		return { RefreshOptions = function() end }
-	end
-
-	function wrapper:Button(opts)
-		opts = NormalizeCallback(opts or {})
-		pcall(function() return sec:Button(opts) end)
-	end
-
-	function wrapper:Label(opts)
-		if type(opts) == "string" then opts = { Name = opts } end
-		pcall(function() return sec:Label(opts) end)
-	end
-
-	return wrapper
-end
-
-local function WrapSubSection(sub)
-	local cache = {}
-	return {
-		Section = function(_, opts)
-			opts = opts or {}
-			local key = tostring(opts.Name or "Section") .. "_" .. tostring(opts.Side or "Left")
-			if cache[key] then return cache[key] end
-			local ok, sec = pcall(function() return sub:Section(opts) end)
-			local wrapped = WrapSection(ok and sec or nil)
-			cache[key] = wrapped
-			return wrapped
-		end
-	}
-end
-
-local function WrapTab(tab)
-	local leftSub, rightSub
-	local leftSections, rightSections = {}, {}
-
-	local function ensureColumns()
-		if leftSub and rightSub then return end
-		if not tab then return end
-		-- Try creating dual side-by-side containers if Evenesce supports Side/Columns, else fallback to SubSections
-		local okL, l = pcall(function()
-			return tab:SubSection({ Name = "Main", Side = "Left", Default = true })
-		end)
-		local okR, r = pcall(function()
-			return tab:SubSection({ Name = "Right", Side = "Right", Default = true })
-		end)
-		if okL then leftSub = l end
-		if okR then rightSub = r end
-
-		-- Also attempt to force any Evenesce UI frames inside the tab to display Left & Right side-by-side
-		pcall(function()
-			local root = tab._raw or tab
-			local container = root and (root.Container or root.Frame or root.Holder or root.Page)
-			if container and container:IsA("GuiObject") then
-				local listLayout = container:FindFirstChildOfClass("UIListLayout")
-				if listLayout then
-					listLayout.FillDirection = Enum.FillDirection.Horizontal
-				end
-			end
-		end)
-	end
-
-	local function getSectionFromColumn(sub, opts, cache)
-		opts = opts or {}
-		local key = tostring(opts.Name or "Section")
-		if cache[key] then return cache[key] end
-		local wrapped
-		if sub then
-			local ok, sec = pcall(function()
-				return sub:Section({
-					Name = opts.Name or "Section",
-					Side = opts.Side or "Left"
-				})
-			end)
-			if ok and sec then
-				wrapped = WrapSection(sec)
-			end
-		end
-		if not wrapped then
-			wrapped = WrapSection(nil)
-		end
-		cache[key] = wrapped
-		return wrapped
-	end
-
-	return {
-		Section = function(_, opts)
-			opts = opts or {}
-			ensureColumns()
-			local side = (opts.Side == "Right") and "Right" or "Left"
-			if side == "Right" then
-				return getSectionFromColumn(rightSub or leftSub, opts, rightSections)
-			else
-				return getSectionFromColumn(leftSub or rightSub, opts, leftSections)
-			end
-		end,
-		SubSection = function(_, opts)
-			ensureColumns()
-			local side = (opts and opts.Side == "Right") and "Right" or "Left"
-			local sub = (side == "Right") and (rightSub or leftSub) or (leftSub or rightSub)
-			return WrapSubSection(sub)
-		end
-	}
-end
-
-local Library
-do
-	local flags = (RawLibrary and RawLibrary.Flags) or {}
-
-	local function notify(opts)
-		opts = opts or {}
-		local title = opts.Title or opts.Name or "Srt"
-		local desc = opts.Text or opts.Description or ""
-		local dur = opts.LifeTime or opts.Duration or 4
-		if RawLibrary and type(RawLibrary.Notification) == "function" then
-			pcall(function()
-				RawLibrary:Notification({
-					Name = title,
-					Description = desc,
-					Icon = NormalizeIcon(opts.Icon or "info"),
-					Duration = dur
-				})
-			end)
-		end
-	end
-
-	Library = {
-		Flags = flags,
-		Notifications = {
-			Create = function(_, opts) notify(opts) end
-		},
-		RefreshTheme = function(_, key, color)
-			if RawLibrary then
-				if type(RawLibrary.RefreshTheme) == "function" then
-					pcall(RawLibrary.RefreshTheme, RawLibrary, key, color)
-				elseif type(RawLibrary.Theme) == "table" and key then
-					RawLibrary.Theme[key] = color
-				end
-			end
-		end,
-		Configs = function(_, win)
-			if win and type(win.ConfigSection) == "function" then
-				pcall(win.ConfigSection, win)
-			end
-		end,
-		Window = function(_, opts)
-			opts = opts or {}
-			local winName = opts.Name or ((opts.Prefix or "SRT") .. (opts.Suffix or ".gg"))
-			local win
-			if RawLibrary and type(RawLibrary.Window) == "function" then
-				local ok, w = pcall(function()
-					return RawLibrary:Window({
-						Name = winName,
-						Icon = NormalizeIcon(opts.Icon or "74643671263769"),
-						Size = opts.Size
-					})
-				end)
-				if ok then win = w end
-			end
-			if win and type(win.Watermark) == "function" then
-				pcall(win.Watermark, win)
-			end
-
-			return {
-				Notify = function(_, nOpts) notify(nOpts) end,
-				ConfigSection = function()
-					if win and type(win.ConfigSection) == "function" then
-						pcall(win.ConfigSection, win)
-					end
-				end,
-				Tab = function(_, tOpts)
-					tOpts = tOpts or {}
-					local ok, tab = pcall(function()
-						return win:Tab({
-							Name = tOpts.Name or "Tab",
-							Icon = NormalizeIcon(tOpts.Icon or "layers")
-						})
-					end)
-					return WrapTab(ok and tab or nil)
-				end
-			}
-		end
-	}
-end
-
-local DISCORD_INVITE = "https://discord.gg/mXc3TxM2y"
-local function CopyDiscordLink(notifyUser)
-	local copied = false
-	if setclipboard then
-		pcall(function()
-			setclipboard(DISCORD_INVITE)
-			copied = true
-		end)
-	elseif toclipboard then
-		pcall(function()
-			toclipboard(DISCORD_INVITE)
-			copied = true
-		end)
-	end
-	if notifyUser and Library and Library.Notifications and Library.Notifications.Create then
-		Library.Notifications:Create({
-			Name = copied and ("Copied Discord: " .. DISCORD_INVITE) or ("Discord: " .. DISCORD_INVITE),
-			LifeTime = 4
-		})
-	end
-	return copied
-end
-
-if LPH_OBFUSCATED == nil then
-	local assert = assert
-	local type = type
-	local setfenv = setfenv
-	LPH_ENCNUM = function(toEncrypt, ...)
-		assert(type(toEncrypt) == "number" and #{...} == 0, "LPH_ENCNUM only accepts a single constant double or integer as an argument.")
-		return toEncrypt
-	end
-	LPH_NUMENC = LPH_ENCNUM
-	LPH_ENCSTR = function(toEncrypt, ...)
-		assert(type(toEncrypt) == "string" and #{...} == 0, "LPH_ENCSTR only accepts a single constant string as an argument.")
-		return toEncrypt
-	end
-	LPH_STRENC = LPH_ENCSTR
-	LPH_ENCFUNC = function(toEncrypt, encKey, decKey, ...)
-		assert(type(toEncrypt) == "function" and type(encKey) == "string" and #{...} == 0, "LPH_ENCFUNC accepts a constant function, constant string, and string variable as arguments.")
-		return toEncrypt
-	end
-	LPH_FUNCENC = LPH_ENCFUNC
-	LPH_JIT = function(f, ...)
-		assert(type(f) == "function" and #{...} == 0, "LPH_JIT only accepts a single constant function as an argument.")
-		return f
-	end
-	LPH_JIT_MAX = LPH_JIT
-	LPH_NO_VIRTUALIZE = function(f, ...)
-		assert(type(f) == "function" and #{...} == 0, "LPH_NO_VIRTUALIZE only accepts a single constant function as an argument.")
-		return f
-	end
-	LPH_NO_UPVALUES = function(f, ...)
-		assert(type(setfenv) == "function", "LPH_NO_UPVALUES can only be used on Lua versions with getfenv & setfenv")
-		assert(type(f) == "function" and #{...} == 0, "LPH_NO_UPVALUES only accepts a single constant function as an argument.")
-		local env = getrenv and getrenv() or getfenv()
-		return setfenv(
-			LPH_NO_VIRTUALIZE(function(...)
-				return f(...)
-			end),
-			setmetatable(
-				{
-					func = f
-				},
-				{
-					__index = env,
-					__newindex = env
-				}
-			)
-		)
-	end
-	LPH_CRASH = function(...)
-		assert(#{...} == 0, "LPH_CRASH does not accept any arguments.")
-		game:Shutdown()
-		while true do end
-	end
-	LRM_IsUserPremium = true
-	LRM_LinkedDiscordID = "0"
-	LRM_ScriptName = "Srt"
-	LRM_TotalExecutions = 0
-	LRM_SecondsLeft = math.huge
-	LRM_UserNote = "Premium"
-end
-
-local Game_Name = (game.PlaceId == 18642421777 and "The Bronx")
-	or (game.PlaceId == 16472538603 and "The Bronx")
-	or (game.PlaceId == 106580416109883 and "The Bronx")
-	or "The Bronx"
-
-if not getexecutorname then
-	getexecutorname = identifyexecutor or function() return "Unknown" end
-end
-
-local cloneref = cloneref or function(...) return ... end
-
-local Services = setmetatable({}, {
-	__index = LPH_NO_VIRTUALIZE(function(_, service)
-		if Solara and (service == "VirtualInputManager") and (Game_Name == "The Bronx") then
-			return { SendKeyEvent = function() end }
-		end
-		return cloneref(game:GetService(service))
-	end)
-})
-
-local Players, ReplicatedStorage, UserInputService, Workspace, RunService, ProximityPromptService, MarketplaceService, StarterGui, VirtualInputManager, Lighting
-local mathrandom, mathabs, Mobile, Cars, Camera, LocalPlayer, Mouse, Move_Mouse_Function
-
-do
-	Players = Services.Players
-	ReplicatedStorage = Services.ReplicatedStorage
-	UserInputService = Services.UserInputService
-	Workspace = Services.Workspace
-	RunService = Services.RunService
-	ProximityPromptService = Services.ProximityPromptService
-	MarketplaceService = Services.MarketplaceService
-	StarterGui = Services.StarterGui
-	VirtualInputManager = Services.VirtualInputManager
-	Lighting = Services.Lighting
-	mathrandom = math.random
-	mathabs = math.abs
-	Mobile = UserInputService.TouchEnabled
-
-	Cars = {}
-	Camera = Workspace.CurrentCamera
-	LocalPlayer = Players.LocalPlayer
-	Mouse = LocalPlayer:GetMouse()
-	Move_Mouse_Function = mousemoverel
-end
-
-local FireServer, InvokeServer, UnreliableFireServer =
-	Instance.new("RemoteEvent").FireServer,
-	Instance.new("RemoteFunction").InvokeServer,
-	Instance.new("UnreliableRemoteEvent").FireServer
-
-if isfunctionhooked and LPH_OBFUSCATED then
-	if isfunctionhooked(FireServer) or isfunctionhooked(UnreliableFireServer) or isfunctionhooked(InvokeServer) then
-		return LocalPlayer:Kick("SRT.gg | Security : You are running another script, please disable it and execute again")
-	end
-end
-
-local Player = LocalPlayer
-local DEFAULT_ICON = Mouse.Icon
-
-local function HasTool()
-	local char = Player.Character
-	return char and char:FindFirstChildOfClass("Tool") ~= nil
-end
-
-TrackConn(RunService.RenderStepped:Connect(function()
-	if not _SRT_Active then return end
-	if HasTool() then
-		UserInputService.MouseIconEnabled = true
-		Mouse.Icon = DEFAULT_ICON
-	end
-end))
-
--- Target Safe Helper: workspace.HomeDoorSS:GetChildren()[86].Safe
-local function GetTargetSafe()
-	local homeDoorSS = Workspace:FindFirstChild("HomeDoorSS")
-	if not homeDoorSS then return nil end
-
-	local children = homeDoorSS:GetChildren()
-	local entry = children[86]
-	if entry then
-		if entry.Name == "Safe" then
-			return entry
-		end
-		local safeObj = entry:FindFirstChild("Safe")
-		if safeObj then
-			return safeObj
-		end
-	end
-
-	for _, child in ipairs(children) do
-		if child.Name == "Safe" then
-			return child
-		end
-		local found = child:FindFirstChild("Safe")
-		if found then
-			return found
-		end
-	end
-
-	return nil
-end
-
-local function GetSafeCFrame(safeObj)
-	if not safeObj then return nil end
-	if safeObj:IsA("BasePart") then
-		return safeObj.CFrame
-	end
-	local part = safeObj:FindFirstChildWhichIsA("BasePart", true)
-	if part then
-		return part.CFrame
-	end
-	if safeObj:IsA("Model") then
-		local ok, pivot = pcall(function() return safeObj:GetPivot() end)
-		if ok and pivot then return pivot end
-	end
-	return nil
-end
-
---configstart
-local Config = {
-	["TheBronx"] = {
-		["Selected_Item"] = "...",
-		["TeleportationList"] = {
-			["🏦 Bank"] = CFrame.new(-1216, 254, -3640),
-			["💵 Money Wash"] = CFrame.new(-977.1771, 253.6838, -692.5855),
-			["💸 Money Wash 2"] = CFrame.new(-711.918701, 241.926270, -577.127869),
-			["📦 Safe Items"] = CFrame.new(224.913422, 283.965515, -292.16507, 8.10623169e-05, 1, -8.10623169e-05, -8.10623169e-05, -8.10623169e-05, -1, -1, 8.10623169e-05, 8.10623169e-05),
-			["💰 Pawn Shop"] = CFrame.new(-1049.6431, 253.5367, -814.2697),
-			["🤑 Mr Money Man"] = CFrame.new(-1008.0662, 262.1141, 55.1336),
-			["🔫 GunShop 1"] = CFrame.new(92978, 122099, 17232),
-			["🔫 GunShop 1 Lobby"] = CFrame.new(-1002.4224, 253.6382, -803.9125),
-			["🔫 GunShop 2"] = CFrame.new(66195.4453125, 123615.7109375, 5750.28271484375),
-			["🔫 GunShop 2 Lobby"] = CFrame.new(-224.3818359375, 283.8034362792969, -794.7174072265625),
-			["🔫 GunShop 3"] = CFrame.new(60820.3086, 87609.1484, -351.4746),
-			["🔫 GunShop 4"] = CFrame.new(72421.9140625, 128855.8203125, -1080.611083984375),
-			["🔫 GunShop 5"] = CFrame.new(-956, 260, -4255),
-			["🏢 Pent House"] = CFrame.new(-1526, 463, -3691),
-			["🏠 Mini Mansion"] = CFrame.new(-791.5180053710938, 256.7944641113281, 1414.4248046875),
-			["🏢 Roof"] = CFrame.new(-381.6539001464844, 463.6910705566406, -706.3580932617188),
-			["🎒 Backpack Shop"] = CFrame.new(-703.339355, 253.918518, -694.008057),
-			["📱 T-Mobile"] = CFrame.new(-682, 254, -708),
-			["💧 Drip Store"] = CFrame.new(67462.6953, 10489.0352, 549.5895),
-			["🍗 Chicken Wings"] = CFrame.new(-957.9142, 253.5367, -815.9442),
-			["🍗 Dk's Chicken"] = CFrame.new(-608.566101, 253.932587, -466.396851),
-			["🥪 Deli"] = CFrame.new(-755.8114013671875, 254.6927490234375, -687.1181640625),
-			["🥪 Deli 2"] = CFrame.new(-1377, 254, -3900),
-			["😋 Burger n Fries"] = CFrame.new(-750.633545, 253.761230, -784.572021),
-			["🍟 McDonald's"] = CFrame.new(-442.666290, 254.004700, -949.697327),
-			["🚗 Car Dealer"] = CFrame.new(-401.99371337890625, 253.4141082763672, -1248.8380126953125),
-			["🚗 Car Dealer 2"] = CFrame.new(-1556, 254, -3842),
-			["🥤 Soda Warehouse"] = CFrame.new(-187.85504150390625, 284.6252136230469, -291.3419189453125),
-			["🐍 Exotic Dealer"] = CFrame.new(-1523.5654296875, 273.9729919433594, -990.6575317382812),
-			["⛽ Gas Station"] = CFrame.new(-1430, 255, -4271),
-			["🔀 Switch Seller"] = CFrame.new(-1446.2166748046875, 256.059814453125, 2189.876220703125),
-			["🏢 Bank Tools"] = CFrame.new(-397.4308776855469, 334.3142395019531, -555.7023315429688),
-			["🚧 Construction Site"] = CFrame.new(-1731.8307, 370.8123, -1176.8387),
-			["🚔 Prison"] = CFrame.new(-1135.0464, 254.7160, -3330.9954),
-			["❄️ Ice Box"] = CFrame.new(-1204, 254, -3993),
-			["🏥 Hospital"] = CFrame.new(-1589.504150390625, 254.27223205566406, 17.6555233001709),
-			["🛍️ MarGreens"] = CFrame.new(-381.20751953125, 254.45382690429688, -385.66546630859375),
-			["🚨 Feds Room"] = CFrame.new(-1441.7904052734375, 255.03651428222656, -3132.597412109375),
-			["🏧 ATM 1"] = CFrame.new(-1043.4736328125, 254.83189392089844, -1127.0150146484375),
-			["🏧 ATM 2"] = CFrame.new(-738.2561645507812, 253.76121520996094, -787.8572387695312),
-			["🏧 ATM 3"] = CFrame.new(-96.72356414794922, 283.6329345703125, -766.3309326171875),
-			["🚪 House Rob"] = CFrame.new(-613.0518798828125, 254.07281494140625, -730.7089233398438),
-			["💰 Studio Robbery"] = CFrame.new(93427.515625, 14484.9052734375, 566.6701049804688),
-			["🏕️ TrailerPark"] = CFrame.new(-1522.76904296875, 253.16094970703125, 2344.95947265625),
-			["🏨 Woody's Hotel"] = CFrame.new(-1022.61962890625, 325.8400573730469, -908.91571044921875),
-			["🎤 Marleys Studio"] = CFrame.new(-1541.264282, 280.952393, -1023.484375),
-		},
-		["Modifications"] = newproxy(true),
-		["_Modifications"] = {
-			["DisableJamming"] = false,
-			["ModifySpreadValue"] = false,
-			["ModifyRecoilValue"] = false,
-			["Automatic"] = false,
-			["ModifyFireRate"] = false,
-			["ModifyReloadSpeed"] = false,
-			["ModifyEquipSpeed"] = false,
-			["InfiniteAmmo"] = false,
-			["InfiniteClips"] = false,
-			["InfiniteDamage"] = false,
-			["RainbowGuns"] = false,
-			["FireRateSpeed"] = 50,
-			["SpreadPercentage"] = 50,
-			["RecoilPercentage"] = 50,
-			["ReloadSpeed"] = 50,
-			["EquipSpeed"] = 50,
-		},
-		["PlayerModifications"] = {
-			["InfiniteSleep"] = false,
-			["ChatSpy"] = false,
-			["InfiniteStamina"] = false,
-			["InfiniteHunger"] = false,
-			["InstantInteract"] = false,
-			["FastRespawn"] = false,
-			["AutoPickupCash"] = false,
-			["AutoDropInventory"] = false,
-			["AutoPickupBags"] = false,
-			["DisableCameraBobbing"] = false,
-			["AutoLootTools"] = false,
-			["BypassLockedCars"] = false,
-			["DisableBloodEffects"] = false,
-			["NoRentPay"] = false,
-			["AntiLoseItems"] = false,
-			["PulseNameTag"] = false,
-			["NoJumpCooldown"] = false,
-			["NoFallDamage"] = false,
-			["NoKnockback"] = false,
-			["InfiniteHealth"] = false,
-			["RespawnWhereYouDied"] = false,
-			["DisableJail"] = false,
-		},
-		["InfiniteHealth"] = false,
-		["StoreDupedItem"] = false,
-		["Selected_Location"] = "...",
-		["ClickTeleportActive"] = false,
-		["PlayerUtilities"] = {
-			["SelectedPlayer"] = "...",
-			["BringingPlayer"] = false,
-			["SpectatePlayer"] = false,
-			["AutoKill"] = false,
-			["AutoRagdoll"] = false,
-			["BugPlayer"] = false,
-		},
-		["VehicleModifications"] = {
-			["SpeedEnabled"] = false,
-			["SpeedValue"] = 10 / 1000,
-			["BreakEnabled"] = false,
-			["BreakValue"] = 50 / 1000,
-			["InstantStop"] = false,
-			["InstantStopBind"] = Enum.KeyCode.V,
-		},
-		["Farms"] = {
-			["CollectDroppedMoney"] = false,
-			["CollectDroppedLoot"] = false,
-			["OnlyCollectGuns"] = false,
-			["AFKCheck"] = false,
-			["FarmConstructionJob"] = false,
-			["FarmBank"] = false,
-			["FarmHouses"] = false,
-			["FarmStudio"] = false,
-			["FarmTrash"] = false,
-			["AutoSellTrash"] = false,
-		},
-		["KillAura"] = false,
-		["KillAuraRange"] = 300,
-		["KillAuraWhitelist"] = {},
-		["AutoDrop"] = false,
-		["MoneyAmount"] = 50,
-		["carfly"] = false,
-		["carflyspeed"] = 50,
-		["antiafk"] = false,
-		["spinbotter"] = false,
-		["spinbotterspeed"] = false,
-		["autopass"] = false,
-		["maskedup"] = false,
-		["depos"] = false,
-		["DepositAmount"] = 50,
-		["draww"] = false,
-		["WithdrawAmount"] = 50,
-		["invisfly"] = false,
-		["invisflyspeed"] = 50,
-		["tb3_fov"] = false,
-		["FieldOfViewValue"] = 80,
-		["flynew"] = false,
-		["in321y"] = {
-			["Enabled"] = false,
-			["in31"] = 50,
-		},
-	},
-	["Game"] = {
-		["Ray_Systems"] = (Game_Name == "Road To Riches" and { "Raycast" } or Game_Name == "BlockSpin" and { "Raycast" } or Game_Name == "Town" and { "Raycast" } or Game_Name == "Universal" and { "Raycast", "FindPartOnRay", "FindPartOnRayWithWhitelist" } or Game_Name == "The Bronx" and { "FindPartOnRay" } or Game_Name == "South Bronx" and { "Raycast" } or Game_Name == "Street Life" and { "Raycast" } or Game_Name == "Criminality" and { "Raycast" }) or {},
-		["Wall_Bang_Possible"] = ((Game_Name == "Universal" or Game_Name == "Criminality" or Game_Name == "South Bronx" or Game_Name == "The Bronx" or Game_Name == "Street Life")),
-	},
-	["MiscSettings"] = {
-		["ModifyJump"] = {
-			["Enabled"] = false,
-			["Infinity"] = false,
-			["Value"] = 50,
-		},
-	},
-	["ESP"] = {
-		Enabled = false,
-		TeamCheck = false,
-		MaxDistance = 1000,
-		FontSize = 12,
-		Font = Enum.Font.Code,
-		FadeOut = {
-			OnDistance = false,
-			OnDeath = true,
-			OnLeave = false,
-		},
-		Options = {
-			Teamcheck = true, TeamcheckRGB = Color3.fromRGB(0, 255, 0),
-			Friendcheck = true, FriendcheckRGB = Color3.fromRGB(0, 255, 0),
-			Highlight = false, HighlightRGB = Color3.fromRGB(255, 0, 0),
-		},
-		Drawing = {
-			Chams = {
-				Enabled = false,
-				Thermal = false,
-				FillRGB = Color3.fromRGB(255, 255, 255),
-				Fill_Transparency = 85,
-				OutlineRGB = Color3.fromRGB(0, 0, 0),
-				Outline_Transparency = 10,
-				VisibleCheck = false,
-			},
-			Names = {
-				Enabled = false,
-				Transparency = 0,
-				RGB = Color3.fromRGB(255, 255, 255),
-			},
-			Flags = { Enabled = false },
-			Distances = {
-				Enabled = false,
-				Position = "Bottom",
-				Transparency = 0,
-				RGB = Color3.fromRGB(255, 255, 255),
-			},
-			Weapons = {
-				Enabled = false,
-				WeaponTextRGB = Color3.fromRGB(255, 255, 255),
-				Outlined = true,
-				Gradient = false,
-				Transparency = 0,
-				GradientRGB1 = Color3.fromRGB(255, 255, 255),
-				GradientRGB2 = Color3.fromRGB(0, 0, 0),
-			},
-			Inventory = {
-				Enabled = false,
-				RGB = Color3.fromRGB(255, 255, 255),
-				Transparency = 0,
-			},
-			Healthbar = {
-				Enabled = false,
-				HealthText = false,
-				Lerp = true,
-				HealthTextRGB = Color3.fromRGB(0, 255, 0),
-				Width = 1,
-				Transparency = 0,
-				HealthTextTransparency = 0,
-				Gradient = true,
-				GradientRGB1 = Color3.fromRGB(255, 0, 0),
-				GradientRGB2 = Color3.fromRGB(0, 255, 0),
-			},
-			Boxes = {
-				Animate = true,
-				RotationSpeed = 300,
-				Gradient = false, GradientRGB1 = Color3.fromRGB(119, 120, 255), GradientRGB2 = Color3.fromRGB(0, 0, 0),
-				GradientFill = true, GradientFillRGB1 = Color3.fromRGB(119, 120, 255), GradientFillRGB2 = Color3.fromRGB(0, 0, 0),
-				Filled = { Enabled = false, Transparency = 0.75, RGB = Color3.fromRGB(0, 0, 0) },
-				Full = { Enabled = false, Transparency = 0, RGB = Color3.fromRGB(255, 255, 255) },
-				Bounding = { Enabled = false, Transparency = 0, RGB = Color3.fromRGB(255, 255, 255) },
-				Corner = { Enabled = false, Transparency = 0, RGB = Color3.fromRGB(255, 255, 255) },
-			},
-		},
-		Connections = {
-			RunService = RunService,
-		},
-		Fonts = {},
-	},
-}
-
-local SharedSafePosition = nil
-local humanoidRootPart = nil
-
-local function updateCharacterReferences()
-	local char = LocalPlayer.Character
-	if not char then return end
-	humanoidRootPart = char:FindFirstChild("HumanoidRootPart")
-end
-
-local function findPlayerByPartialName(name)
-	name = tostring(name):lower()
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr.Name:lower():sub(1, #name) == name or (plr.DisplayName and plr.DisplayName:lower():sub(1, #name) == name) then
-			return plr
-		end
-	end
-	return nil
-end
-
-function FastTP(input)
-	if not _SRT_Active then return end
-	local char = LocalPlayer.Character
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if not hrp then return end
-
-	local destinationCFrame
-	if typeof(input) == "Vector3" then
-		destinationCFrame = CFrame.new(input)
-	elseif typeof(input) == "CFrame" then
-		destinationCFrame = input
-	elseif typeof(input) == "string" then
-		local targetPlayer = findPlayerByPartialName(input)
-		if targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart") then
-			destinationCFrame = targetPlayer.Character.HumanoidRootPart.CFrame
-		else
-			return
-		end
-	else
-		return
-	end
-
-	updateCharacterReferences()
-	local humanoid = humanoidRootPart and humanoidRootPart.Parent and humanoidRootPart.Parent:FindFirstChild("Humanoid")
-	if not humanoid then return end
-
-	getgenv().SwimMethod = true
-	humanoid:ChangeState(0)
-	local t0 = os.clock()
-	repeat task.wait(0.01) until not LocalPlayer:GetAttribute("LastACPos") or (os.clock() - t0) > 1.5
-	if humanoidRootPart and humanoidRootPart.Parent then
-		humanoidRootPart.CFrame = destinationCFrame
-	end
-	task.wait()
-	humanoid:ChangeState(2)
-	getgenv().SwimMethod = false
-end
-
-getgenv().Teleportt = LPH_NO_VIRTUALIZE(function(CF)
-	if not _SRT_Active then return false end
-	if not CF then return false end
-	if not LocalPlayer.Character then return false end
-
-	updateCharacterReferences()
-	local humanoid = humanoidRootPart and humanoidRootPart.Parent and humanoidRootPart.Parent:FindFirstChild("Humanoid")
-	if not humanoid then return false end
-
-	getgenv().SwimMethod = true
-	humanoid:ChangeState(0)
-	local t0 = os.clock()
-	repeat task.wait(0.01) until not LocalPlayer:GetAttribute("LastACPos") or (os.clock() - t0) > 1.5
-	if humanoidRootPart and humanoidRootPart.Parent then
-		humanoidRootPart.CFrame = CF
-	end
-	task.wait()
-	humanoid:ChangeState(2)
-	getgenv().SwimMethod = false
-	return true
-end)
-
-getgenv().Teleport = getgenv().Teleportt
-
-getgenv().SwimMethod = false
-task.spawn(function()
-	while _SRT_Active and task.wait() do
-		if getgenv().SwimMethod then
-			local p = Players.LocalPlayer
-			if p and p.Character and p.Character:FindFirstChildOfClass("Humanoid") then
-				p.Character:FindFirstChildOfClass("Humanoid"):ChangeState(Enum.HumanoidStateType.FallingDown)
-			end
-		end
-	end
-end)
-
--- Real simulated G key click
-local function simulateKeyG()
-	local vim = VirtualInputManager
-	if vim and vim.SendKeyEvent then
-		pcall(function()
-			vim:SendKeyEvent(true, Enum.KeyCode.G, false, game)
-			task.wait(0.03)
-			vim:SendKeyEvent(false, Enum.KeyCode.G, false, game)
-		end)
-		return
-	end
-	if keypress and keyrelease then
-		pcall(function()
-			keypress(0x47)
-			task.wait(0.03)
-			keyrelease(0x47)
-		end)
-	end
-end
-
--- Place custom code here to fire right after equipping an item in Auto Drop
-local function OnItemEquippedAfterAutoDropToggle(tool, hum)
-	-- Custom equip snippet goes here
-end
-
-local function getDollasTargetCFrame(item)
-	if not item or not item.Parent then return nil end
-	if item:IsA("BasePart") then
-		return item.CFrame + Vector3.new(0, 2, 0)
-	elseif item:IsA("Model") then
-		local ok, cf = pcall(function() return item:GetPivot() end)
-		if ok and cf then return cf + Vector3.new(0, 2, 0) end
-		local part = item:FindFirstChildWhichIsA("BasePart", true)
-		if part then return part.CFrame + Vector3.new(0, 2, 0) end
-	elseif item:IsA("ProximityPrompt") then
-		local p = item.Parent
-		if p and p:IsA("BasePart") then return p.CFrame + Vector3.new(0, 2, 0) end
-		if p and p:IsA("Attachment") and p.Parent and p.Parent:IsA("BasePart") then
-			return p.Parent.CFrame + Vector3.new(0, 2, 0)
-		end
-	end
-	return nil
-end
-
-local function fireDollasPromptsIn(container)
-	if not container or not container.Parent then return end
-	local function triggerPrompt(prompt)
-		if prompt and prompt:IsA("ProximityPrompt") and prompt.Parent then
-			local oldHold = prompt.HoldDuration
-			local oldDist = prompt.MaxActivationDistance
-			prompt.HoldDuration = 0
-			prompt.MaxActivationDistance = math.max(prompt.MaxActivationDistance, 25)
-			pcall(function() fireproximityprompt(prompt) end)
-			prompt.HoldDuration = oldHold
-			prompt.MaxActivationDistance = oldDist
-		end
-	end
-
-	if container:IsA("ProximityPrompt") then
-		triggerPrompt(container)
-		return
-	end
-
-	for _, child in ipairs(container:GetChildren()) do
-		if child:IsA("ProximityPrompt") then
-			triggerPrompt(child)
-		end
-	end
-	for _, desc in ipairs(container:GetDescendants()) do
-		if desc:IsA("ProximityPrompt") then
-			triggerPrompt(desc)
-		end
-	end
-end
-
-if Game_Name == "The Bronx" then
-	TrackConn(RunService.RenderStepped:Connect(LPH_NO_VIRTUALIZE(function()
-		if not _SRT_Active then return end
-		local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-		if not playerGui then return end
-
-		local runGui = playerGui:FindFirstChild("Run")
-		if runGui then
-			local staminaScript = runGui:FindFirstChild("StaminaBarScript", true)
-			if staminaScript then staminaScript.Disabled = Config.TheBronx.PlayerModifications.InfiniteStamina end
-		end
-
-		local hungerGui = playerGui:FindFirstChild("Hunger")
-		if hungerGui then
-			local hungerScript = hungerGui:FindFirstChild("HungerBarScript", true)
-			if hungerScript then hungerScript.Disabled = Config.TheBronx.PlayerModifications.InfiniteHunger end
-		end
-
-		local sleepGui = playerGui:FindFirstChild("SleepGui")
-		if sleepGui then
-			local sleepScript = sleepGui:FindFirstChild("sleepScript", true)
-			if sleepScript then sleepScript.Disabled = Config.TheBronx.PlayerModifications.InfiniteSleep end
-		end
-
-		if LocalPlayer.Character then
-			local bob = LocalPlayer.Character:FindFirstChild("CameraBobbing")
-			if bob then bob.Disabled = Config.TheBronx.PlayerModifications.DisableCameraBobbing end
-
-			local fall = LocalPlayer.Character:FindFirstChild("FallDamageRagdoll")
-			if fall then fall.Disabled = Config.TheBronx.PlayerModifications.NoFallDamage end
-		end
-
-		local bloodGui = playerGui:FindFirstChild("BloodGui")
-		if bloodGui then bloodGui.Enabled = not Config.TheBronx.PlayerModifications.DisableBloodEffects end
-
-		local camTexts = playerGui:FindFirstChild("CameraTexts")
-		if camTexts then
-			local script = camTexts:FindFirstChild("LocalScript")
-			camTexts.Enabled = not Config.TheBronx.PlayerModifications.DisableJail
-			if script then script.Disabled = Config.TheBronx.PlayerModifications.DisableJail end
-		end
-
-		local rentGui = playerGui:FindFirstChild("RentGui")
-		if rentGui then
-			local script = rentGui:FindFirstChild("LocalScript")
-			if script then script.Disabled = Config.TheBronx.PlayerModifications.NoRentPay end
-		end
-
-		if Config.TheBronx.PlayerModifications.AutoPickupBags
-			and LocalPlayer.Character
-			and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-			and Workspace:FindFirstChild("Storage") then
-
-			local hrp = LocalPlayer.Character.HumanoidRootPart
-			for _, v in ipairs(Workspace.Storage:GetChildren()) do
-				if v:IsA("BasePart") then
-					local owner = v:FindFirstChild("PlayerName")
-					local prompt = v:FindFirstChild("stealprompt")
-					if prompt and (not owner or owner.Value ~= LocalPlayer.Name) and (v.Position - hrp.Position).Magnitude < 5 then
-						fireproximityprompt(prompt)
-					end
-				end
-			end
-		end
-	end)))
-
-	-- Auto Pick Cash: teleports to items inside workspace.Dollas and fires their prompt
-	local pickingCashLoop = false
-	task.spawn(function()
-		while _SRT_Active do
-			if Config.TheBronx.PlayerModifications.AutoPickupCash and not pickingCashLoop then
-				local dollas = Workspace:FindFirstChild("Dollas")
-				local char = LocalPlayer.Character
-				local hrp = char and char:FindFirstChild("HumanoidRootPart")
-				if dollas and hrp then
-					pickingCashLoop = true
-					local returnCF = hrp.CFrame
-					for _, item in ipairs(dollas:GetChildren()) do
-						if not _SRT_Active or not Config.TheBronx.PlayerModifications.AutoPickupCash then
-							break
-						end
-						if item and item.Parent then
-							local targetCF = getDollasTargetCFrame(item)
-							if targetCF then
-								FastTP(targetCF)
-								task.wait(0.08)
-							end
-							fireDollasPromptsIn(item)
-							task.wait(0.08)
-						end
-					end
-					if _SRT_Active and Config.TheBronx.PlayerModifications.AutoPickupCash and returnCF then
-						FastTP(returnCF)
-					end
-					pickingCashLoop = false
-				end
-			end
-			task.wait(0.15)
-		end
-	end)
-
-	-- Auto Drop: equips item, fires equip hook, waits 0.1s, simulates real G key click continuously
-	task.spawn(function()
-		while _SRT_Active do
-			if not Config.TheBronx.PlayerModifications.AutoDropInventory then
-				task.wait(0.1)
-				continue
-			end
-
-			local char = LocalPlayer.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
-			local gunsFolder = Workspace:FindFirstChild("GUNS")
-
-			if char and hum and hum.Health > 0 and backpack and gunsFolder then
-				local candidates = {}
-				for _, item in ipairs(backpack:GetChildren()) do
-					if item:IsA("Tool") and gunsFolder:FindFirstChild(item.Name) then
-						table.insert(candidates, item)
-					end
-				end
-				for _, item in ipairs(char:GetChildren()) do
-					if item:IsA("Tool") and gunsFolder:FindFirstChild(item.Name) and not table.find(candidates, item) then
-						table.insert(candidates, item)
-					end
-				end
-
-				for _, tool in ipairs(candidates) do
-					if not _SRT_Active or not Config.TheBronx.PlayerModifications.AutoDropInventory then break end
-					if tool and tool.Parent then
-						if tool.Parent == backpack then
-							pcall(function() hum:EquipTool(tool) end)
-						end
-						OnItemEquippedAfterAutoDropToggle(tool, hum)
-						task.wait(0.1)
-						if not _SRT_Active or not Config.TheBronx.PlayerModifications.AutoDropInventory then break end
-						simulateKeyG()
-						task.wait(0.1)
-					end
-				end
-			end
-
-			task.wait(0.1)
-		end
-	end)
-
-	TrackConn(LocalPlayer.CharacterAdded:Connect(LPH_NO_VIRTUALIZE(function()
-		if not _SRT_Active then return end
-		if Config.TheBronx.PlayerModifications.DisableJail then
-			local shiesty = Lighting:FindFirstChild("Shiesty")
-			local remote = shiesty and shiesty:FindFirstChildWhichIsA("RemoteEvent", true)
-			if remote then remote:FireServer() end
-		end
-	end)))
-
-	TrackConn(UserInputService.InputBegan:Connect(LPH_NO_VIRTUALIZE(function(input, gp)
-		if not _SRT_Active or gp then return end
-		if not Config.MiscSettings.ModifyJump.Infinity then return end
-		if input.KeyCode == Enum.KeyCode.Space then
-			local char = LocalPlayer.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if hum and hum.Health > 0 then
-				hum:ChangeState(Enum.HumanoidStateType.Jumping)
-			end
-		end
-	end)))
-
-	local DeathFrame = nil
-	local function SetupCharacter(char)
-		local hum = char:WaitForChild("Humanoid")
-		local hrp = char:WaitForChild("HumanoidRootPart")
-
-		TrackConn(hum.Died:Connect(function()
-			if not _SRT_Active then return end
-			DeathFrame = hrp.CFrame
-		end))
-
-		TrackConn(char.DescendantAdded:Connect(function(desc)
-			if not _SRT_Active then return end
-			if Config.TheBronx.PlayerModifications.NoKnockback
-				and (desc:IsA("BodyVelocity") or desc:IsA("LinearVelocity") or desc:IsA("VectorForce")) then
-				task.wait()
-				desc:Destroy()
-			end
-		end))
-
-		if _SRT_Active and Config.TheBronx.PlayerModifications.RespawnWhereYouDied and typeof(DeathFrame) == "CFrame" then
-			hrp.CFrame = DeathFrame
-		end
-	end
-
-	if LocalPlayer.Character then SetupCharacter(LocalPlayer.Character) end
-	TrackConn(LocalPlayer.CharacterAdded:Connect(SetupCharacter))
-end
-
--- Fast Respawn
-do
-	local humanoid
-	local FIRE_INTERVAL = 0.15
-	local lastFire = 0
-
-	local function hookCharacter(char)
-		humanoid = char:WaitForChild("Humanoid")
-	end
-
-	if LocalPlayer.Character then hookCharacter(LocalPlayer.Character) end
-	TrackConn(LocalPlayer.CharacterAdded:Connect(hookCharacter))
-
-	TrackConn(RunService.PreRender:Connect(LPH_NO_VIRTUALIZE(function()
-		if not _SRT_Active then return end
-		if not Config.TheBronx.PlayerModifications.FastRespawn then return end
-		if not humanoid then return end
-		if humanoid:GetState() ~= Enum.HumanoidStateType.Dead then
-			lastFire = 0
-			return
-		end
-
-		local now = os.clock()
-		if now - lastFire < FIRE_INTERVAL then return end
-		lastFire = now
-
-		local loadChar = ReplicatedStorage:FindFirstChild("LoadCharacter")
-		if loadChar then pcall(function() FireServer(loadChar) end) end
-		pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end)
-	end)))
-end
-
--- Anti Lose Items
-do
-	local ExemptItems = { "Phone", "Fist", "Shiesty", "Bandage", "Lemonade", "Car keys", "Cuban", "GunPermit" }
-
-	local function MarketHasItem(toolName)
-		local market = ReplicatedStorage:FindFirstChild("MarketItems")
-		if not market then return false end
-		for _, item in ipairs(market:GetChildren()) do
-			if item.Name == toolName and item:FindFirstChild("owner") and item.owner.Value == LocalPlayer.Name then
-				return true
-			end
-		end
-		return false
-	end
-
-	local function BackpackHasItem(toolName)
-		for _, tool in ipairs(LocalPlayer.Backpack:GetChildren()) do
-			if tool:IsA("Tool") and tool.Name == toolName then return true end
-		end
-		return false
-	end
-
-	local function ForcePutToMarket(toolName)
-		local endTime = os.clock() + 12
-		while _SRT_Active and os.clock() < endTime do
-			if MarketHasItem(toolName) then return true end
-			pcall(function() ReplicatedStorage.ListWeaponRemote:FireServer(toolName, 185000) end)
-			task.wait(0.15)
-		end
-		return false
-	end
-
-	local function ForceRetrieveFromMarket(toolName)
-		local market = ReplicatedStorage:FindFirstChild("MarketItems")
-		if not market then return false end
-
-		local endTime = os.clock() + 12
-		while _SRT_Active and os.clock() < endTime do
-			for _, item in ipairs(market:GetChildren()) do
-				if item.Name == toolName
-					and item:FindFirstChild("owner")
-					and item.owner.Value == LocalPlayer.Name
-					and item:GetAttribute("SpecialId") then
-
-					local special = item:GetAttribute("SpecialId")
-					pcall(function() ReplicatedStorage.BuyItemRemote:FireServer(toolName, "Remove", special) end)
-					task.wait(0.2)
-					pcall(function() ReplicatedStorage.BackpackRemote:InvokeServer("Grab", toolName) end)
-					task.wait(0.2)
-					if BackpackHasItem(toolName) then return true end
-				end
-			end
-			task.wait(0.2)
-		end
-		return false
-	end
-
-	local function SaveOnDeath(char)
-		local hum = char:WaitForChild("Humanoid")
-		TrackConn(hum.Died:Connect(function()
-			if not _SRT_Active or not Config.TheBronx.PlayerModifications.AntiLoseItems then return end
-			task.wait(0.25)
-			for _, tool in ipairs(LocalPlayer.Backpack:GetChildren()) do
-				if tool:IsA("Tool") and not table.find(ExemptItems, tool.Name) then
-					ForcePutToMarket(tool.Name)
-				end
-			end
-		end))
-	end
-
-	local function RetrieveAfterSpawn()
-		task.delay(2.2, function()
-			if not _SRT_Active or not Config.TheBronx.PlayerModifications.AntiLoseItems then return end
-			local market = ReplicatedStorage:FindFirstChild("MarketItems")
-			if not market then return end
-			for _, item in ipairs(market:GetChildren()) do
-				if item:FindFirstChild("owner") and item.owner.Value == LocalPlayer.Name then
-					ForceRetrieveFromMarket(item.Name)
-				end
-			end
-		end)
-	end
-
-	local function SetupCharacter(char)
-		SaveOnDeath(char)
-		RetrieveAfterSpawn()
-	end
-
-	TrackConn(LocalPlayer.CharacterAdded:Connect(SetupCharacter))
-	if LocalPlayer.Character then SetupCharacter(LocalPlayer.Character) end
-end
-
--- Kill Gun
-local RequireSupport = false
-local kill_gun = LPH_JIT_MAX(function(targetName, hpart, damage)
-	if not _SRT_Active then return end
-	if typeof(targetName) == "Instance" and targetName:IsA("Player") then
-		targetName = targetName.Name
-	end
-	if type(targetName) ~= "string" then return end
-
-	hpart = hpart or "Head"
-	if damage == nil then damage = 999999 end
-
-	local localChar = LocalPlayer.Character
-	local tool = localChar and localChar:FindFirstChildOfClass("Tool")
-	local targetPlr = Players:FindFirstChild(targetName)
-	local targetChar = targetPlr and targetPlr.Character
-	local targetPart = targetChar and (targetChar:FindFirstChild(hpart) or targetChar:FindFirstChild("Head") or targetChar:FindFirstChild("HumanoidRootPart"))
-	local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
-
-	if not tool or not targetPlr or not targetPart or not targetHum then return end
-	if not tool:FindFirstChild("Handle") then return end
-
-	if RequireSupport and tool:FindFirstChild("Setting") then
-		pcall(function() require(tool.Setting).Range = 10000 end)
-	end
-
-	pcall(function()
-		if ReplicatedStorage:FindFirstChild("VisualizeMuzzle") and tool:FindFirstChild("GunScript_Local") and tool.GunScript_Local:FindFirstChild("MuzzleEffect") then
-			ReplicatedStorage.VisualizeMuzzle:FireServer(
-				tool.Handle,
-				true,
-				{ false, 7, Color3.new(1, 1, 0), 15, true, 0.02 },
-				tool.GunScript_Local.MuzzleEffect
-			)
-		end
-	end)
-
-	pcall(function()
-		if ReplicatedStorage:FindFirstChild("InflictTarget") and tool:FindFirstChild("GunScript_Server") then
-			local dir = targetPart.Position - tool.Handle.Position
-			dir = dir.Magnitude > 0 and dir.Unit or Vector3.new(0, 0, -1)
-			ReplicatedStorage.InflictTarget:FireServer(
-				tool,
-				LocalPlayer,
-				targetHum,
-				targetPart,
-				damage,
-				{
-					0, 0, false, false,
-					tool.GunScript_Server:FindFirstChild("IgniteScript"),
-					tool.GunScript_Server:FindFirstChild("IcifyScript"),
-					100, 100
-				},
-				{ false, 5, 3 },
-				targetPart,
-				{ false, { 1930359546 }, 1, 1.5, 1 },
-				targetPart.Position,
-				dir,
-				true
-			)
-		end
-	end)
-end)
-
-getgenv().kill_gun = kill_gun
-
--- NameTag
-do
-	local HEIGHT_OFFSET = 1.3
-	local BASE_COLOR = Color3.fromRGB(255, 255, 255)
-	local DARK_COLOR = Color3.fromRGB(190, 196, 210)
-	local t = 0
-
-	local function createNameTag(character)
-		local head = character:WaitForChild("Head")
-		if head:FindFirstChild("SRTNameTag") then head.SRTNameTag:Destroy() end
-
-		local billboard = TrackInst(Instance.new("BillboardGui"))
-		billboard.Name = "SRTNameTag"
-		billboard.Size = UDim2.new(0, 100, 0, 20)
-		billboard.Adornee = head
-		billboard.StudsOffset = Vector3.new(0, HEIGHT_OFFSET, 0)
-		billboard.AlwaysOnTop = true
-		billboard.Parent = head
-
-		local outline = Instance.new("TextLabel")
-		outline.Size = UDim2.fromScale(1, 1)
-		outline.BackgroundTransparency = 1
-		outline.TextScaled = true
-		outline.Font = Enum.Font.GothamBold
-		outline.Text = "SRT.gg"
-		outline.TextColor3 = Color3.new(0, 0, 0)
-		outline.TextStrokeTransparency = 0
-		outline.TextStrokeColor3 = Color3.new(0, 0, 0)
-		outline.Parent = billboard
-
-		local textLabel = outline:Clone()
-		textLabel.TextColor3 = BASE_COLOR
-		textLabel.TextStrokeTransparency = 1
-		textLabel.Parent = billboard
-
-		return textLabel, outline
-	end
-
-	local WBText, WBOutline
-	if LocalPlayer.Character then WBText, WBOutline = createNameTag(LocalPlayer.Character) end
-	TrackConn(LocalPlayer.CharacterAdded:Connect(function(char)
-		if not _SRT_Active then return end
-		WBText, WBOutline = createNameTag(char)
-	end))
-
-	TrackConn(RunService.RenderStepped:Connect(function(dt)
-		if not _SRT_Active then return end
-		if not Config.TheBronx.PlayerModifications.PulseNameTag then
-			if WBText then WBText.Visible = false end
-			if WBOutline then WBOutline.Visible = false end
-			return
-		end
-
-		if WBText and WBOutline then
-			t += dt * 1.2
-			local pulse = (math.sin(t) + 1) / 2
-			WBText.TextColor3 = BASE_COLOR:Lerp(DARK_COLOR, pulse * 0.25)
-			WBText.Visible = true
-			WBOutline.Visible = true
-		end
-	end))
-end
-
--- Jump & Prompt Hooks
-TrackConn(UserInputService.JumpRequest:Connect(function()
-	if not _SRT_Active then return end
-	local char = LocalPlayer.Character
-	local humanoid = char and char:FindFirstChildWhichIsA("Humanoid")
-	if not humanoid then return end
-	if not Config.TheBronx.PlayerModifications.NoJumpCooldown then return end
-	if humanoid.FloorMaterial == Enum.Material.Air then return end
-	if humanoid.Jump or humanoid:GetState() == Enum.HumanoidStateType.Jumping then return end
-	humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-end))
-
-TrackConn(ProximityPromptService.PromptButtonHoldBegan:Connect(function(Prompt, PlayerWhoTriggered)
-	if not _SRT_Active or PlayerWhoTriggered ~= LocalPlayer then return end
-
-	if Config.TheBronx.PlayerModifications.InstantInteract then
-		if fireproximityprompt then
-			fireproximityprompt(Prompt)
-		else
-			local oldDuration = Prompt.HoldDuration
-			Prompt.HoldDuration = 0
-			task.wait()
-			Prompt.HoldDuration = oldDuration
-		end
-	end
-
-	if Config.TheBronx.PlayerModifications.BypassLockedCars then
-		local Character = LocalPlayer.Character
-		local Humanoid = Character and Character:FindFirstChild("Humanoid")
-		if Humanoid and Prompt.Parent then
-			local Seat = Prompt.Parent:FindFirstChildWhichIsA("VehicleSeat")
-				or Prompt.Parent:FindFirstAncestorWhichIsA("VehicleSeat")
-				or (Prompt.Parent.Parent and Prompt.Parent.Parent:FindFirstChildWhichIsA("VehicleSeat"))
-			if Seat then Seat:Sit(Humanoid) end
-		end
-	end
-end))
 
 -- Window & Tabs (Red UI Theme)
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
@@ -1662,7 +256,7 @@ do
 		corner.Parent = btn
 
 		local stroke = Instance.new("UIStroke")
-		stroke.Color = Color3.fromRGB(255, 0, 0)
+		stroke.Color = Color3.fromRGB(168, 85, 247)
 		stroke.Thickness = 1.6
 		stroke.Parent = btn
 
@@ -1708,13 +302,40 @@ do
 	end
 end
 
+-- Keep both Left (Main) and Right columns visible in Evenesce tabs
+task.spawn(function()
+	while _SRT_Active do
+		task.wait(0.35)
+		pcall(function()
+			local lp = game:GetService("Players").LocalPlayer
+			local roots = {}
+			if lp and lp:FindFirstChild("PlayerGui") then table.insert(roots, lp.PlayerGui) end
+			if gethui then pcall(function() local h = gethui(); if h then table.insert(roots, h) end end) end
+			pcall(function() table.insert(roots, game:GetService("CoreGui")) end)
+			for _, root in ipairs(roots) do
+				for _, obj in ipairs(root:GetDescendants()) do
+					if obj:IsA("GuiObject") then
+						local nl = obj.Name:lower()
+						if (nl:find("subsection") or nl:find("left") or nl:find("right") or nl:find("main")) and obj.Parent then
+							local pl = obj.Parent.Name:lower()
+							if pl:find("tab") or pl:find("page") or pl:find("container") or pl:find("holder") then
+								obj.Visible = true
+							end
+						end
+					end
+				end
+			end
+		end)
+	end
+end)
+
 local Window = Library:Window({
 	Name = "Srt",
 	Icon = "74643671263769",
 	Size = windowSize
 })
 
-local RED_ACCENT = Color3.fromRGB(255, 0, 0)
+local RED_ACCENT = Color3.fromRGB(168, 85, 247)
 Library:RefreshTheme("accent", RED_ACCENT)
 Library:RefreshTheme("glow", RED_ACCENT)
 
@@ -5114,7 +3735,7 @@ do
 
 	if Drawing and Drawing.new then
 		local FOVCircle = Drawing.new("Circle")
-		FOVCircle.Color = Color3.fromRGB(255, 0, 0)
+		FOVCircle.Color = Color3.fromRGB(168, 85, 247)
 		FOVCircle.Thickness = 1.5
 		FOVCircle.NumSides = 64
 		FOVCircle.Filled = false
@@ -5422,10 +4043,10 @@ do
 		if plr == LocalPlayer or activeESP[plr] then return end
 
 		local box = Instance.new("Frame")
-		box.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+		box.BackgroundColor3 = Color3.fromRGB(168, 85, 247)
 		box.BackgroundTransparency = 0.75
 		box.BorderSizePixel = 1
-		box.BorderColor3 = Color3.fromRGB(255, 0, 0)
+		box.BorderColor3 = Color3.fromRGB(168, 85, 247)
 		box.Visible = false
 		box.Parent = espGui
 
@@ -5441,8 +4062,8 @@ do
 		label.Parent = espGui
 
 		local highlight = Instance.new("Highlight")
-		highlight.FillColor = Color3.fromRGB(255, 0, 0)
-		highlight.OutlineColor = Color3.fromRGB(255, 0, 0)
+		highlight.FillColor = Color3.fromRGB(168, 85, 247)
+		highlight.OutlineColor = Color3.fromRGB(168, 85, 247)
 		highlight.FillTransparency = 0.5
 		highlight.OutlineTransparency = 0
 		highlight.Enabled = false
