@@ -220,7 +220,7 @@ end)
 local busy = false
 
 local function unlock()
-    if busy or input.Text ~= "Srt" then
+    if busy or input.Text ~= "Free" then
         return
     end
 
