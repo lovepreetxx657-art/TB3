@@ -1,1 +1,660 @@
-loadstring(game:HttpGet("https://raw.githubusercontent.com/lovepreetxx657-art/TB3/refs/heads/main/Tb33"))()
+-- Destroy any previous SRT.gg instance before initializing
+if type(getgenv().SRT_DestroyPrevious) == "function" then
+	pcall(getgenv().SRT_DestroyPrevious)
+end
+
+local _SRT_Connections = {}
+local _SRT_Instances = {}
+local _SRT_Active = true
+
+local function TrackConn(conn)
+	if conn then
+		table.insert(_SRT_Connections, conn)
+	end
+	return conn
+end
+
+local function TrackInst(inst)
+	if inst then
+		table.insert(_SRT_Instances, inst)
+	end
+	return inst
+end
+
+getgenv().SRT_DestroyPrevious = function()
+	_SRT_Active = false
+	getgenv().SwimMethod = false
+	getgenv().NoClipEnabled = false
+	getgenv().TrashLoopRunning = false
+	getgenv().FlingAll = false
+	getgenv()._breakGlassLoop = false
+	getgenv().RingBellLoop = false
+	getgenv().RingOnlyRunId = (getgenv().RingOnlyRunId or 0) + 1
+	_G.RainbowCarEnabled = false
+
+	pcall(function()
+		local lp = game:GetService("Players").LocalPlayer
+		local pgui = lp and lp:FindFirstChild("PlayerGui")
+		if pgui then
+			local autoDupeGui = pgui:FindFirstChild("SRT_AutoDupeUI")
+			if autoDupeGui then autoDupeGui:Destroy() end
+			local msgList = pgui:FindFirstChild("Bronx MessageList")
+			if msgList and msgList:FindFirstChild("Holder") then
+				msgList.Holder.Visible = false
+			end
+		end
+	end)
+
+	for _, conn in ipairs(_SRT_Connections) do
+		pcall(function()
+			if conn and conn.Disconnect then
+				conn:Disconnect()
+			end
+		end)
+	end
+	table.clear(_SRT_Connections)
+
+	for _, inst in ipairs(_SRT_Instances) do
+		pcall(function()
+			if inst and inst.Parent then
+				inst:Destroy()
+			end
+		end)
+	end
+	table.clear(_SRT_Instances)
+end
+
+-- Load Evenesce Library
+local RawLibrary
+pcall(function()
+	RawLibrary = loadstring(game:HttpGet("https://raw.githubusercontent.com/chromatiks/evenesce/refs/heads/main/library.lua"))()
+end)
+
+local function NormalizeCallback(opts)
+	if type(opts) ~= "table" then return opts end
+	if opts.Callback == nil and type(opts.callback) == "function" then
+		opts.Callback = opts.callback
+	end
+	return opts
+end
+
+local function NormalizeIcon(icon)
+	if type(icon) ~= "string" then return icon end
+	local digits = icon:match("^rbxassetid://(%d+)$") or icon:match("^(%d+)$")
+	return digits or icon
+end
+
+local function WrapSection(sec)
+	if not sec then
+		local stub = {}
+		function stub:Toggle() return { Keybind = function() end, Extra = function() return stub end } end
+		function stub:Slider() end
+		function stub:Dropdown() return { RefreshOptions = function() end } end
+		function stub:Button() end
+		function stub:Label() end
+		function stub:Textbox() return { Get = function() return "" end } end
+		return stub
+	end
+
+	local wrapper = setmetatable({ _raw = sec }, {
+		__index = function(_, k)
+			local v = sec[k]
+			if type(v) == "function" then
+				return function(_, ...)
+					return v(sec, ...)
+				end
+			end
+			return v
+		end
+	})
+
+	function wrapper:Toggle(opts)
+		opts = NormalizeCallback(opts or {})
+		local ok, ctrl = pcall(function() return sec:Toggle(opts) end)
+		if not ok or not ctrl then
+			return { Keybind = function() end, Extra = function() return wrapper end }
+		end
+		return ctrl
+	end
+
+	function wrapper:Slider(opts)
+		opts = NormalizeCallback(opts or {})
+		if opts.Float == nil and opts.Decimal ~= nil then opts.Float = opts.Decimal end
+		if opts.Float == nil and opts.Intervals ~= nil then opts.Float = opts.Intervals end
+		if opts.Float == nil and opts.Increment ~= nil then opts.Float = opts.Increment end
+		pcall(function() return sec:Slider(opts) end)
+	end
+
+	function wrapper:Dropdown(opts)
+		opts = NormalizeCallback(opts or {})
+		local ok, dd = pcall(function() return sec:Dropdown(opts) end)
+		if ok and dd then
+			if not dd.RefreshOptions then
+				function dd:RefreshOptions(newOpts)
+					if type(dd.Refresh) == "function" then
+						pcall(dd.Refresh, dd, newOpts)
+					elseif type(dd.SetOptions) == "function" then
+						pcall(dd.SetOptions, dd, newOpts)
+					end
+				end
+			end
+			return dd
+		end
+		return { RefreshOptions = function() end }
+	end
+
+	function wrapper:Button(opts)
+		opts = NormalizeCallback(opts or {})
+		pcall(function() return sec:Button(opts) end)
+	end
+
+	function wrapper:Label(opts)
+		if type(opts) == "string" then opts = { Name = opts } end
+		pcall(function() return sec:Label(opts) end)
+	end
+
+	return wrapper
+end
+
+local function WrapSubSection(sub)
+	local cache = {}
+	return {
+		Section = function(_, opts)
+			opts = opts or {}
+			local key = tostring(opts.Name or "Section") .. "_" .. tostring(opts.Side or "Left")
+			if cache[key] then return cache[key] end
+			local ok, sec = pcall(function() return sub:Section(opts) end)
+			local wrapped = WrapSection(ok and sec or nil)
+			cache[key] = wrapped
+			return wrapped
+		end
+	}
+end
+
+local function WrapTab(tab)
+	local subCache = {}
+	local function getSub(side)
+		local name = (side == "Right") and "Right" or "Main"
+		if subCache[name] then return subCache[name] end
+		local ok, sub = pcall(function()
+			return tab:SubSection({
+				Name = name,
+				Side = side,
+				Default = true
+			})
+		end)
+		local wrapped = WrapSubSection(ok and sub or nil)
+		subCache[name] = wrapped
+		return wrapped
+	end
+
+	return {
+		Section = function(_, opts)
+			opts = opts or {}
+			local side = opts.Side or "Left"
+			return getSub(side):Section(opts)
+		end,
+		SubSection = function(_, opts)
+			local ok, sub = pcall(function() return tab:SubSection(opts) end)
+			return WrapSubSection(ok and sub or nil)
+		end
+	}
+end
+
+local Library
+do
+	local flags = (RawLibrary and RawLibrary.Flags) or {}
+	local activeWindow = nil
+
+	local function notify(opts)
+		opts = opts or {}
+		local title = opts.Title or opts.Name or "SRT.gg"
+		local desc = opts.Text or opts.Description or ""
+		local dur = opts.LifeTime or opts.Duration or 4
+		if RawLibrary and type(RawLibrary.Notification) == "function" then
+			pcall(function()
+				RawLibrary:Notification({
+					Name = title,
+					Description = desc,
+					Icon = NormalizeIcon(opts.Icon or "info"),
+					Duration = dur
+				})
+			end)
+		end
+	end
+
+	Library = {
+		Flags = flags,
+		Notifications = {
+			Create = function(_, opts) notify(opts) end
+		},
+		RefreshTheme = function(_, key, color)
+			if RawLibrary then
+				if type(RawLibrary.RefreshTheme) == "function" then
+					pcall(RawLibrary.RefreshTheme, RawLibrary, key, color)
+				elseif type(RawLibrary.Theme) == "table" and key then
+					RawLibrary.Theme[key] = color
+				end
+			end
+		end,
+		Configs = function(_, win)
+			if win and type(win.ConfigSection) == "function" then
+				pcall(win.ConfigSection, win)
+			end
+		end,
+		Window = function(_, opts)
+			opts = opts or {}
+			local winName = opts.Name or ((opts.Prefix or "SRT") .. (opts.Suffix or ".gg"))
+			local win
+			if RawLibrary and type(RawLibrary.Window) == "function" then
+				local ok, w = pcall(function()
+					return RawLibrary:Window({
+						Name = winName,
+						Icon = NormalizeIcon(opts.Icon or "74643671263769"),
+						Size = opts.Size
+					})
+				end)
+				if ok then win = w end
+			end
+			if win and type(win.Watermark) == "function" then
+				pcall(win.Watermark, win)
+			end
+
+			local winWrapper = {
+				Notify = function(_, nOpts) notify(nOpts) end,
+				Tab = function(_, tOpts)
+					tOpts = tOpts or {}
+					local ok, tab = pcall(function()
+						return win:Tab({
+							Name = tOpts.Name or "Tab",
+							Icon = NormalizeIcon(tOpts.Icon or "layers")
+						})
+					end)
+					return WrapTab(ok and tab or nil)
+				end
+			}
+			activeWindow = winWrapper
+			return winWrapper
+		end
+	}
+end
+
+local DISCORD_INVITE = "https://discord.gg/mXc3TxM2y"
+local function CopyDiscordLink(notifyUser)
+	local copied = false
+	if setclipboard then
+		pcall(function()
+			setclipboard(DISCORD_INVITE)
+			copied = true
+		end)
+	elseif toclipboard then
+		pcall(function()
+			toclipboard(DISCORD_INVITE)
+			copied = true
+		end)
+	end
+	if notifyUser and Library and Library.Notifications and Library.Notifications.Create then
+		Library.Notifications:Create({
+			Name = copied and ("Copied Discord: " .. DISCORD_INVITE) or ("Discord: " .. DISCORD_INVITE),
+			LifeTime = 4
+		})
+	end
+	return copied
+end
+
+if LPH_OBFUSCATED == nil then
+	local assert = assert
+	local type = type
+	local setfenv = setfenv
+	LPH_ENCNUM = function(toEncrypt, ...)
+		assert(type(toEncrypt) == "number" and #{...} == 0, "LPH_ENCNUM only accepts a single constant double or integer as an argument.")
+		return toEncrypt
+	end
+	LPH_NUMENC = LPH_ENCNUM
+	LPH_ENCSTR = function(toEncrypt, ...)
+		assert(type(toEncrypt) == "string" and #{...} == 0, "LPH_ENCSTR only accepts a single constant string as an argument.")
+		return toEncrypt
+	end
+	LPH_STRENC = LPH_ENCSTR
+	LPH_ENCFUNC = function(toEncrypt, encKey, decKey, ...)
+		assert(type(toEncrypt) == "function" and type(encKey) == "string" and #{...} == 0, "LPH_ENCFUNC accepts a constant function, constant string, and string variable as arguments.")
+		return toEncrypt
+	end
+	LPH_FUNCENC = LPH_ENCFUNC
+	LPH_JIT = function(f, ...)
+		assert(type(f) == "function" and #{...} == 0, "LPH_JIT only accepts a single constant function as an argument.")
+		return f
+	end
+	LPH_JIT_MAX = LPH_JIT
+	LPH_NO_VIRTUALIZE = function(f, ...)
+		assert(type(f) == "function" and #{...} == 0, "LPH_NO_VIRTUALIZE only accepts a single constant function as an argument.")
+		return f
+	end
+	LPH_NO_UPVALUES = function(f, ...)
+		assert(type(setfenv) == "function", "LPH_NO_UPVALUES can only be used on Lua versions with getfenv & setfenv")
+		assert(type(f) == "function" and #{...} == 0, "LPH_NO_UPVALUES only accepts a single constant function as an argument.")
+		local env = getrenv and getrenv() or getfenv()
+		return setfenv(
+			LPH_NO_VIRTUALIZE(function(...)
+				return f(...)
+			end),
+			setmetatable(
+				{
+					func = f
+				},
+				{
+					__index = env,
+					__newindex = env
+				}
+			)
+		)
+	end
+	LPH_CRASH = function(...)
+		assert(#{...} == 0, "LPH_CRASH does not accept any arguments.")
+		game:Shutdown()
+		while true do end
+	end
+	LRM_IsUserPremium = true
+	LRM_LinkedDiscordID = "0"
+	LRM_ScriptName = "SRT.gg"
+	LRM_TotalExecutions = 0
+	LRM_SecondsLeft = math.huge
+	LRM_UserNote = "Premium"
+end
+
+local Game_Name = (game.PlaceId == 18642421777 and "The Bronx")
+	or (game.PlaceId == 16472538603 and "The Bronx")
+	or (game.PlaceId == 106580416109883 and "The Bronx")
+	or "The Bronx"
+
+if not getexecutorname then
+	getexecutorname = identifyexecutor or function() return "Unknown" end
+end
+
+local cloneref = cloneref or function(...) return ... end
+
+local Services = setmetatable({}, {
+	__index = LPH_NO_VIRTUALIZE(function(_, service)
+		if Solara and (service == "VirtualInputManager") and (Game_Name == "The Bronx") then
+			return { SendKeyEvent = function() end }
+		end
+		return cloneref(game:GetService(service))
+	end)
+})
+
+local Players, ReplicatedStorage, UserInputService, Workspace, RunService, ProximityPromptService, MarketplaceService, StarterGui, VirtualInputManager, Lighting
+local mathrandom, mathabs, Mobile, Cars, Camera, LocalPlayer, Mouse, Move_Mouse_Function
+
+do
+	Players = Services.Players
+	ReplicatedStorage = Services.ReplicatedStorage
+	UserInputService = Services.UserInputService
+	Workspace = Services.Workspace
+	RunService = Services.RunService
+	ProximityPromptService = Services.ProximityPromptService
+	MarketplaceService = Services.MarketplaceService
+	StarterGui = Services.StarterGui
+	VirtualInputManager = Services.VirtualInputManager
+	Lighting = Services.Lighting
+	mathrandom = math.random
+	mathabs = math.abs
+	Mobile = UserInputService.TouchEnabled
+
+	Cars = {}
+	Camera = Workspace.CurrentCamera
+	LocalPlayer = Players.LocalPlayer
+	Mouse = LocalPlayer:GetMouse()
+	Move_Mouse_Function = mousemoverel
+end
+
+local FireServer, InvokeServer, UnreliableFireServer =
+	Instance.new("RemoteEvent").FireServer,
+	Instance.new("RemoteFunction").InvokeServer,
+	Instance.new("UnreliableRemoteEvent").FireServer
+
+if isfunctionhooked and LPH_OBFUSCATED then
+	if isfunctionhooked(FireServer) or isfunctionhooked(UnreliableFireServer) or isfunctionhooked(InvokeServer) then
+		return LocalPlayer:Kick("SRT.gg | Security : You are running another script, please disable it and execute again")
+	end
+end
+
+local Player = LocalPlayer
+local DEFAULT_ICON = Mouse.Icon
+
+local function HasTool()
+	local char = Player.Character
+	return char and char:FindFirstChildOfClass("Tool") ~= nil
+end
+
+TrackConn(RunService.RenderStepped:Connect(function()
+	if not _SRT_Active then return end
+	if HasTool() then
+		UserInputService.MouseIconEnabled = true
+		Mouse.Icon = DEFAULT_ICON
+	end
+end))
+
+local function GetTargetSafe()
+	local homeDoorSS = Workspace:FindFirstChild("HomeDoorSS")
+	if not homeDoorSS then return nil end
+
+	local children = homeDoorSS:GetChildren()
+	local entry = children[86]
+	if entry then
+		if entry.Name == "Safe" then return entry end
+		local safeObj = entry:FindFirstChild("Safe")
+		if safeObj then return safeObj end
+	end
+
+	for _, child in ipairs(children) do
+		if child.Name == "Safe" then return child end
+		local found = child:FindFirstChild("Safe")
+		if found then return found end
+	end
+	return nil
+end
+
+local function GetSafeCFrame(safeObj)
+	if not safeObj then return nil end
+	if safeObj:IsA("BasePart") then return safeObj.CFrame end
+	local part = safeObj:FindFirstChildWhichIsA("BasePart", true)
+	if part then return part.CFrame end
+	if safeObj:IsA("Model") then
+		local ok, pivot = pcall(function() return safeObj:GetPivot() end)
+		if ok and pivot then return pivot end
+	end
+	return nil
+end
+
+--configstart
+local Config = {
+	["TheBronx"] = {
+		["Selected_Item"] = "...",
+		["TeleportationList"] = {
+			["🏦 Bank"] = CFrame.new(-1216, 254, -3640),
+			["💵 Money Wash"] = CFrame.new(-977.1771, 253.6838, -692.5855),
+			["💸 Money Wash 2"] = CFrame.new(-711.918701, 241.926270, -577.127869),
+			["📦 Safe Items"] = CFrame.new(224.913422, 283.965515, -292.16507, 8.10623169e-05, 1, -8.10623169e-05, -8.10623169e-05, -8.10623169e-05, -1, -1, 8.10623169e-05, 8.10623169e-05),
+			["💰 Pawn Shop"] = CFrame.new(-1049.6431, 253.5367, -814.2697),
+			["🤑 Mr Money Man"] = CFrame.new(-1008.0662, 262.1141, 55.1336),
+			["🔫 GunShop 1"] = CFrame.new(92978, 122099, 17232),
+			["🔫 GunShop 1 Lobby"] = CFrame.new(-1002.4224, 253.6382, -803.9125),
+			["🔫 GunShop 2"] = CFrame.new(66195.4453125, 123615.7109375, 5750.28271484375),
+			["🔫 GunShop 2 Lobby"] = CFrame.new(-224.3818359375, 283.8034362792969, -794.7174072265625),
+			["🔫 GunShop 3"] = CFrame.new(60820.3086, 87609.1484, -351.4746),
+			["🔫 GunShop 4"] = CFrame.new(72421.9140625, 128855.8203125, -1080.611083984375),
+			["🔫 GunShop 5"] = CFrame.new(-956, 260, -4255),
+			["🏢 Pent House"] = CFrame.new(-1526, 463, -3691),
+			["🏠 Mini Mansion"] = CFrame.new(-791.5180053710938, 256.7944641113281, 1414.4248046875),
+			["🏢 Roof"] = CFrame.new(-381.6539001464844, 463.6910705566406, -706.3580932617188),
+			["🎒 Backpack Shop"] = CFrame.new(-703.339355, 253.918518, -694.008057),
+			["📱 T-Mobile"] = CFrame.new(-682, 254, -708),
+			["💧 Drip Store"] = CFrame.new(67462.6953, 10489.0352, 549.5895),
+			["🍗 Chicken Wings"] = CFrame.new(-957.9142, 253.5367, -815.9442),
+			["🍗 Dk's Chicken"] = CFrame.new(-608.566101, 253.932587, -466.396851),
+			["🥪 Deli"] = CFrame.new(-755.8114013671875, 254.6927490234375, -687.1181640625),
+			["🥪 Deli 2"] = CFrame.new(-1377, 254, -3900),
+			["😋 Burger n Fries"] = CFrame.new(-750.633545, 253.761230, -784.572021),
+			["🍟 McDonald's"] = CFrame.new(-442.666290, 254.004700, -949.697327),
+			["🚗 Car Dealer"] = CFrame.new(-401.99371337890625, 253.4141082763672, -1248.8380126953125),
+			["🚗 Car Dealer 2"] = CFrame.new(-1556, 254, -3842),
+			["🥤 Soda Warehouse"] = CFrame.new(-187.85504150390625, 284.6252136230469, -291.3419189453125),
+			["🐍 Exotic Dealer"] = CFrame.new(-1523.5654296875, 273.9729919433594, -990.6575317382812),
+			["⛽ Gas Station"] = CFrame.new(-1430, 255, -4271),
+			["🔀 Switch Seller"] = CFrame.new(-1446.2166748046875, 256.059814453125, 2189.876220703125),
+			["🏢 Bank Tools"] = CFrame.new(-397.4308776855469, 334.3142395019531, -555.7023315429688),
+			["🚧 Construction Site"] = CFrame.new(-1731.8307, 370.8123, -1176.8387),
+			["🚔 Prison"] = CFrame.new(-1135.0464, 254.7160, -3330.9954),
+			["❄️ Ice Box"] = CFrame.new(-1204, 254, -3993),
+			["🏥 Hospital"] = CFrame.new(-1589.504150390625, 254.27223205566406, 17.6555233001709),
+			["🛍️ MarGreens"] = CFrame.new(-381.20751953125, 254.45382690429688, -385.66546630859375),
+			["🚨 Feds Room"] = CFrame.new(-1441.7904052734375, 255.03651428222656, -3132.597412109375),
+			["🏧 ATM 1"] = CFrame.new(-1043.4736328125, 254.83189392089844, -1127.0150146484375),
+			["🏧 ATM 2"] = CFrame.new(-738.2561645507812, 253.76121520996094, -787.8572387695312),
+			["🏧 ATM 3"] = CFrame.new(-96.72356414794922, 283.6329345703125, -766.3309326171875),
+			["🚪 House Rob"] = CFrame.new(-613.0518798828125, 254.07281494140625, -730.7089233398438),
+			["💰 Studio Robbery"] = CFrame.new(93427.515625, 14484.9052734375, 566.6701049804688),
+			["🏕️ TrailerPark"] = CFrame.new(-1522.76904296875, 253.16094970703125, 2344.95947265625),
+			["🏨 Woody's Hotel"] = CFrame.new(-1022.61962890625, 325.8400573730469, -908.91571044921875),
+			["🎤 Marleys Studio"] = CFrame.new(-1541.264282, 280.952393, -1023.484375),
+		},
+		["Modifications"] = newproxy(true),
+		["_Modifications"] = {
+			["DisableJamming"] = false, ["ModifySpreadValue"] = false, ["ModifyRecoilValue"] = false,
+			["Automatic"] = false, ["ModifyFireRate"] = false, ["ModifyReloadSpeed"] = false,
+			["ModifyEquipSpeed"] = false, ["InfiniteAmmo"] = false, ["InfiniteClips"] = false,
+			["InfiniteDamage"] = false, ["RainbowGuns"] = false, ["FireRateSpeed"] = 50,
+			["SpreadPercentage"] = 50, ["RecoilPercentage"] = 50, ["ReloadSpeed"] = 50, ["EquipSpeed"] = 50,
+		},
+		["PlayerModifications"] = {
+			["InfiniteSleep"] = false, ["ChatSpy"] = false, ["InfiniteStamina"] = false,
+			["InfiniteHunger"] = false, ["InstantInteract"] = false, ["FastRespawn"] = false,
+			["AutoPickupCash"] = false, ["AutoDropInventory"] = false, ["AutoPickupBags"] = false,
+			["DisableCameraBobbing"] = false, ["AutoLootTools"] = false, ["BypassLockedCars"] = false,
+			["DisableBloodEffects"] = false, ["NoRentPay"] = false, ["AntiLoseItems"] = false,
+			["PulseNameTag"] = false, ["NoJumpCooldown"] = false, ["NoFallDamage"] = false,
+			["NoKnockback"] = false, ["InfiniteHealth"] = false, ["RespawnWhereYouDied"] = false,
+			["DisableJail"] = false,
+		},
+		["InfiniteHealth"] = false, ["StoreDupedItem"] = false, ["Selected_Location"] = "...",
+		["ClickTeleportActive"] = false,
+		["PlayerUtilities"] = {
+			["SelectedPlayer"] = "...", ["BringingPlayer"] = false, ["SpectatePlayer"] = false,
+			["AutoKill"] = false, ["AutoRagdoll"] = false, ["BugPlayer"] = false,
+		},
+		["VehicleModifications"] = {
+			["SpeedEnabled"] = false, ["SpeedValue"] = 10 / 1000, ["BreakEnabled"] = false,
+			["BreakValue"] = 50 / 1000, ["InstantStop"] = false, ["InstantStopBind"] = Enum.KeyCode.V,
+		},
+		["Farms"] = {
+			["CollectDroppedMoney"] = false, ["CollectDroppedLoot"] = false, ["OnlyCollectGuns"] = false,
+			["AFKCheck"] = false, ["FarmConstructionJob"] = false, ["FarmBank"] = false,
+			["FarmHouses"] = false, ["FarmStudio"] = false, ["FarmTrash"] = false, ["AutoSellTrash"] = false,
+		},
+		["KillAura"] = false, ["KillAuraRange"] = 300, ["KillAuraWhitelist"] = {},
+		["AutoDrop"] = false, ["MoneyAmount"] = 50, ["carfly"] = false, ["carflyspeed"] = 50,
+		["antiafk"] = false, ["spinbotter"] = false, ["spinbotterspeed"] = false,
+		["autopass"] = false, ["maskedup"] = false, ["depos"] = false, ["DepositAmount"] = 50,
+		["draww"] = false, ["WithdrawAmount"] = 50, ["invisfly"] = false, ["invisflyspeed"] = 50,
+		["tb3_fov"] = false, ["FieldOfViewValue"] = 80, ["flynew"] = false,
+		["in321y"] = { ["Enabled"] = false, ["in31"] = 50 },
+	},
+	["Game"] = {
+		["Ray_Systems"] = (Game_Name == "The Bronx" and { "FindPartOnRay" }) or {},
+		["Wall_Bang_Possible"] = true,
+	},
+	["MiscSettings"] = { ["ModifyJump"] = { ["Enabled"] = false, ["Infinity"] = false, ["Value"] = 50 } },
+	["ESP"] = {
+		Enabled = false, TeamCheck = false, MaxDistance = 1000, FontSize = 12, Font = Enum.Font.Code,
+		FadeOut = { OnDistance = false, OnDeath = true, OnLeave = false },
+		Options = {
+			Teamcheck = true, TeamcheckRGB = Color3.fromRGB(0, 255, 0),
+			Friendcheck = true, FriendcheckRGB = Color3.fromRGB(0, 255, 0),
+			Highlight = false, HighlightRGB = Color3.fromRGB(255, 0, 0),
+		},
+		Drawing = {
+			Chams = { Enabled = false, Thermal = false, FillRGB = Color3.fromRGB(255, 255, 255), Fill_Transparency = 85, OutlineRGB = Color3.fromRGB(0, 0, 0), Outline_Transparency = 10, VisibleCheck = false },
+			Names = { Enabled = false, Transparency = 0, RGB = Color3.fromRGB(255, 255, 255) },
+			Flags = { Enabled = false },
+			Distances = { Enabled = false, Position = "Bottom", Transparency = 0, RGB = Color3.fromRGB(255, 255, 255) },
+			Weapons = { Enabled = false, WeaponTextRGB = Color3.fromRGB(255, 255, 255), Outlined = true, Gradient = false, Transparency = 0, GradientRGB1 = Color3.fromRGB(255, 255, 255), GradientRGB2 = Color3.fromRGB(0, 0, 0) },
+			Inventory = { Enabled = false, RGB = Color3.fromRGB(255, 255, 255), Transparency = 0 },
+			Healthbar = { Enabled = false, HealthText = false, Lerp = true, HealthTextRGB = Color3.fromRGB(0, 255, 0), Width = 1, Transparency = 0, HealthTextTransparency = 0, Gradient = true, GradientRGB1 = Color3.fromRGB(255, 0, 0), GradientRGB2 = Color3.fromRGB(0, 255, 0) },
+			Boxes = {
+				Animate = true, RotationSpeed = 300,
+				Gradient = false, GradientRGB1 = Color3.fromRGB(119, 120, 255), GradientRGB2 = Color3.fromRGB(0, 0, 0),
+				GradientFill = true, GradientFillRGB1 = Color3.fromRGB(119, 120, 255), GradientFillRGB2 = Color3.fromRGB(0, 0, 0),
+				Filled = { Enabled = false, Transparency = 0.75, RGB = Color3.fromRGB(0, 0, 0) },
+				Full = { Enabled = false, Transparency = 0, RGB = Color3.fromRGB(255, 255, 255) },
+				Bounding = { Enabled = false, Transparency = 0, RGB = Color3.fromRGB(255, 255, 255) },
+				Corner = { Enabled = false, Transparency = 0, RGB = Color3.fromRGB(255, 255, 255) },
+			},
+		},
+		Connections = { RunService = RunService },
+		Fonts = {},
+	},
+}
+
+-- Window & Tabs (Evenesce via adapter)
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local screenSize = Camera.ViewportSize
+local windowSize = isMobile
+	and UDim2.new(0, math.floor(screenSize.X * 0.75), 0, math.floor(screenSize.Y * 0.6))
+	or UDim2.new(0, 560, 0, 450)
+
+local Window = Library:Window({
+	Name = "SRT.gg",
+	Icon = "74643671263769",
+	Size = windowSize
+})
+
+local RED_ACCENT = Color3.fromRGB(255, 0, 0)
+Library:RefreshTheme("accent", RED_ACCENT)
+Library:RefreshTheme("glow", RED_ACCENT)
+
+task.defer(function()
+	if _SRT_Active then
+		CopyDiscordLink(true)
+	end
+end)
+
+local GeneralTab = Window:Tab({ Name = "Main", Icon = "home" })
+local MiscTab = Window:Tab({ Name = "Miscellaneous", Icon = "box" })
+local TpTab = Window:Tab({ Name = "Teleports", Icon = "map-pin" })
+local PlayersTab = Window:Tab({ Name = "Players", Icon = "users" })
+local GunTab = Window:Tab({ Name = "Gun Mods", Icon = "crosshair" })
+local combatTab = Window:Tab({ Name = "Combat", Icon = "swords" })
+local visualsTab = Window:Tab({ Name = "Visuals", Icon = "eye" })
+local ExtraTab = Window:Tab({ Name = "Utility", Icon = "wrench" })
+Library:Configs(Window)
+
+local PlayerSection = GeneralTab:Section({ Name = "Player Modifications", Side = "Left" })
+local InterfaceSection = GeneralTab:Section({ Name = "Toggle Interfaces", Side = "Right" })
+local Player2Section = GeneralTab:Section({ Name = "Character Modifications", Side = "Right" })
+local OutfitSection = GeneralTab:Section({ Name = "Clothing Presets", Side = "Right" })
+local EmoteSection = GeneralTab:Section({ Name = "FE EMOTE", Side = "Left" })
+
+PlayerSection:Toggle({ Name = "Infinite Sleep", Flag = "InfiniteSleep_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.InfiniteSleep = v end })
+PlayerSection:Toggle({ Name = "Infinite Stamina", Flag = "InfiniteStamina_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.InfiniteStamina = v end })
+PlayerSection:Toggle({ Name = "Infinite Hunger", Flag = "InfiniteHunger_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.InfiniteHunger = v end })
+PlayerSection:Toggle({ Name = "Instant Interact", Flag = "InstantInteract_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.InstantInteract = v end })
+PlayerSection:Toggle({ Name = "Faster Respawn", Flag = "FastRespawn_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.FastRespawn = v end })
+PlayerSection:Toggle({ Name = "Respawn Where U Died", Flag = "SpawnWhereDeath_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.RespawnWhereYouDied = v end })
+PlayerSection:Toggle({ Name = "Auto Loot Bags", Flag = "PickLoot_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.AutoPickupBags = v end })
+PlayerSection:Toggle({ Name = "Auto Pick Cash", Flag = "PickCash_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.AutoPickupCash = v end })
+PlayerSection:Toggle({ Name = "Auto Drop", Flag = "AutoDropInv_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.AutoDropInventory = v end })
+PlayerSection:Toggle({ Name = "Bypass Locked Cars", Flag = "LockedCars_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.BypassLockedCars = v end })
+PlayerSection:Toggle({ Name = "Keep Items On Death", Flag = "AntiLoseItems_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.AntiLoseItems = v end })
+PlayerSection:Toggle({ Name = "Anti Camera Shake", Flag = "CameraBobbing_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.DisableCameraBobbing = v end })
+PlayerSection:Toggle({ Name = "Anti Blood Effects", Flag = "NoBloodEffects_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.DisableBloodEffects = v end })
+PlayerSection:Toggle({ Name = "Anti Rent Pay", Flag = "NoRentPay_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.NoRentPay = v end })
+PlayerSection:Toggle({ Name = "SRT.gg Name Tag", Flag = "Nametag_SRT", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.PulseNameTag = v end })
+PlayerSection:Toggle({ Name = "Anti Jump Cooldown", Flag = "NoJCooldown_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.NoJumpCooldown = v end })
+PlayerSection:Toggle({ Name = "Anti Fall Damage", Flag = "NoFallDMG_TheBronx", Default = false, Callback = function(v) Config.TheBronx.PlayerModifications.NoFallDamage = v end })
+
+-- Note: Keep your existing gameplay loops/remotes below this UI wiring as needed,
+-- or append the rest of your Test.txt sections with `Callback =` instead of `callback =`.
+Library.Notifications:Create({
+	Name = "SRT.gg (Evenesce UI) Loaded!",
+	LifeTime = 4
+})
