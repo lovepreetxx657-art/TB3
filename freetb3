@@ -172,31 +172,74 @@ local function WrapSubSection(sub)
 end
 
 local function WrapTab(tab)
-	local subCache = {}
-	local function getSub(side)
-		local name = (side == "Right") and "Right" or "Main"
-		if subCache[name] then return subCache[name] end
-		local ok, sub = pcall(function()
-			return tab:SubSection({
-				Name = name,
-				Side = side,
-				Default = true
-			})
+	local leftSub, rightSub
+	local leftSections, rightSections = {}, {}
+
+	local function ensureColumns()
+		if leftSub and rightSub then return end
+		if not tab then return end
+		-- Try creating dual side-by-side containers if Evenesce supports Side/Columns, else fallback to SubSections
+		local okL, l = pcall(function()
+			return tab:SubSection({ Name = "Main", Side = "Left", Default = true })
 		end)
-		local wrapped = WrapSubSection(ok and sub or nil)
-		subCache[name] = wrapped
+		local okR, r = pcall(function()
+			return tab:SubSection({ Name = "Right", Side = "Right", Default = true })
+		end)
+		if okL then leftSub = l end
+		if okR then rightSub = r end
+
+		-- Also attempt to force any Evenesce UI frames inside the tab to display Left & Right side-by-side
+		pcall(function()
+			local root = tab._raw or tab
+			local container = root and (root.Container or root.Frame or root.Holder or root.Page)
+			if container and container:IsA("GuiObject") then
+				local listLayout = container:FindFirstChildOfClass("UIListLayout")
+				if listLayout then
+					listLayout.FillDirection = Enum.FillDirection.Horizontal
+				end
+			end
+		end)
+	end
+
+	local function getSectionFromColumn(sub, opts, cache)
+		opts = opts or {}
+		local key = tostring(opts.Name or "Section")
+		if cache[key] then return cache[key] end
+		local wrapped
+		if sub then
+			local ok, sec = pcall(function()
+				return sub:Section({
+					Name = opts.Name or "Section",
+					Side = opts.Side or "Left"
+				})
+			end)
+			if ok and sec then
+				wrapped = WrapSection(sec)
+			end
+		end
+		if not wrapped then
+			wrapped = WrapSection(nil)
+		end
+		cache[key] = wrapped
 		return wrapped
 	end
 
 	return {
 		Section = function(_, opts)
 			opts = opts or {}
-			local side = opts.Side or "Left"
-			return getSub(side):Section(opts)
+			ensureColumns()
+			local side = (opts.Side == "Right") and "Right" or "Left"
+			if side == "Right" then
+				return getSectionFromColumn(rightSub or leftSub, opts, rightSections)
+			else
+				return getSectionFromColumn(leftSub or rightSub, opts, leftSections)
+			end
 		end,
 		SubSection = function(_, opts)
-			local ok, sub = pcall(function() return tab:SubSection(opts) end)
-			return WrapSubSection(ok and sub or nil)
+			ensureColumns()
+			local side = (opts and opts.Side == "Right") and "Right" or "Left"
+			local sub = (side == "Right") and (rightSub or leftSub) or (leftSub or rightSub)
+			return WrapSubSection(sub)
 		end
 	}
 end
@@ -207,7 +250,7 @@ do
 
 	local function notify(opts)
 		opts = opts or {}
-		local title = opts.Title or opts.Name or "SRT.gg"
+		local title = opts.Title or opts.Name or "Srt"
 		local desc = opts.Text or opts.Description or ""
 		local dur = opts.LifeTime or opts.Duration or 4
 		if RawLibrary and type(RawLibrary.Notification) == "function" then
@@ -358,7 +401,7 @@ if LPH_OBFUSCATED == nil then
 	end
 	LRM_IsUserPremium = true
 	LRM_LinkedDiscordID = "0"
-	LRM_ScriptName = "SRT.gg"
+	LRM_ScriptName = "Srt"
 	LRM_TotalExecutions = 0
 	LRM_SecondsLeft = math.huge
 	LRM_UserNote = "Premium"
@@ -1389,8 +1432,102 @@ local windowSize = isMobile
 	and UDim2.new(0, math.floor(screenSize.X * 0.75), 0, math.floor(screenSize.Y * 0.6))
 	or UDim2.new(0, 560, 0, 450)
 
+-- Floating Top-Right Toggle Button ("Srt") to show/hide UI
+local SRT_ToggleGui
+do
+	local Players = game:GetService("Players")
+	local CoreGui = game:GetService("CoreGui")
+	local lp = Players.LocalPlayer
+	local parentGui = lp and lp:FindFirstChild("PlayerGui")
+	pcall(function()
+		if gethui then
+			local h = gethui()
+			if h then parentGui = h end
+		end
+	end)
+	if not parentGui then
+		pcall(function() parentGui = CoreGui end)
+	end
+
+	if parentGui then
+		local old = parentGui:FindFirstChild("Srt_FloatingToggle")
+		if old then old:Destroy() end
+
+		local sg = TrackInst(Instance.new("ScreenGui"))
+		sg.Name = "Srt_FloatingToggle"
+		sg.ResetOnSpawn = false
+		sg.DisplayOrder = 10000
+		sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		sg.Parent = parentGui
+
+		local btn = Instance.new("TextButton")
+		btn.Name = "SrtToggleButton"
+		btn.Text = "Srt"
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 18
+		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		btn.BackgroundColor3 = Color3.fromRGB(28, 12, 12)
+		btn.BorderSizePixel = 0
+		-- Bigger & always at top-right
+		btn.AnchorPoint = Vector2.new(1, 0)
+		btn.Position = UDim2.new(1, -16, 0, 14)
+		btn.Size = UDim2.new(0, 86, 0, 42)
+		btn.Active = true
+		btn.Parent = sg
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 8)
+		corner.Parent = btn
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Color3.fromRGB(255, 0, 0)
+		stroke.Thickness = 1.6
+		stroke.Parent = btn
+
+		local uiVisible = true
+
+		local function setUIVisible(state)
+			uiVisible = state
+			btn.BackgroundColor3 = state and Color3.fromRGB(145, 22, 22) or Color3.fromRGB(28, 12, 12)
+			pcall(function()
+				if RawLibrary then
+					if type(RawLibrary.Toggle) == "function" then
+						-- Only call if needed; fallback to GUI visibility scan below
+					end
+				end
+			end)
+
+			local roots = {}
+			if lp and lp:FindFirstChild("PlayerGui") then table.insert(roots, lp.PlayerGui) end
+			if gethui then pcall(function() local h = gethui(); if h then table.insert(roots, h) end end) end
+			pcall(function() table.insert(roots, CoreGui) end)
+
+			for _, root in ipairs(roots) do
+				for _, child in ipairs(root:GetChildren()) do
+					if child:IsA("ScreenGui") and child.Name ~= "Srt_FloatingToggle" and child.Name ~= "SRT_ESPHolder" and child.Name ~= "SRT_AutoDupeUI" then
+						local nameL = child.Name:lower()
+						if nameL:find("evenesce") or nameL:find("srt") or nameL:find("library") or child:FindFirstChild("MainFrame", true) or child:FindFirstChild("Window", true) then
+							child.Enabled = state
+						end
+					end
+				end
+			end
+		end
+
+		btn.MouseButton1Click:Connect(function()
+			setUIVisible(not uiVisible)
+		end)
+
+		SRT_ToggleGui = {
+			Gui = sg,
+			Button = btn,
+			SetVisible = setUIVisible
+		}
+	end
+end
+
 local Window = Library:Window({
-	Name = "SRT.gg",
+	Name = "Srt",
 	Icon = "74643671263769",
 	Size = windowSize
 })
