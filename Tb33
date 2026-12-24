@@ -5,11 +5,16 @@ local CoreGui = game:GetService("CoreGui")
 
 local env = (getgenv and getgenv()) or _G
 
--- Local execution counter
 env.SRT_Executions = (env.SRT_Executions or 0) + 1
 local total = env.SRT_Executions
 
--- Remove previous UI
+local OLD_URL = "https://raw.githubusercontent.com/lovepreetxx657-art/TB3/refs/heads/main/Test"
+local NEW_URL = "https://raw.githubusercontent.com/lovepreetxx657-art/TB3/refs/heads/main/W"
+
+-- Add your Roblox image asset IDs here later
+local OLD_IMAGE = "rbxassetid://98177644237077"
+local NEW_IMAGE = "rbxassetid://78369918349499"
+
 pcall(function()
     local old = CoreGui:FindFirstChild("SRTKeySystem")
     if old then old:Destroy() end
@@ -20,30 +25,77 @@ gui.Name = "SRTKeySystem"
 gui.ResetOnSpawn = false
 gui.Parent = CoreGui
 
--- Main window
+local function corner(obj, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius)
+    c.Parent = obj
+end
+
+local function stroke(obj, color, thickness)
+    local s = Instance.new("UIStroke")
+    s.Color = color
+    s.Thickness = thickness or 1
+    s.Parent = obj
+    return s
+end
+
+local function makeDraggable(frame)
+    local dragging = false
+    local dragStart, startPos
+
+    frame.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1
+        or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = i.Position
+            startPos = frame.Position
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(i)
+        if dragging and (
+            i.UserInputType == Enum.UserInputType.MouseMovement
+            or i.UserInputType == Enum.UserInputType.Touch
+        ) then
+            local delta = i.Position - dragStart
+            frame.Position = UDim2.new(
+                startPos.X.Scale,
+                startPos.X.Offset + delta.X,
+                startPos.Y.Scale,
+                startPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1
+        or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+end
+
+-- MAIN KEY WINDOW
+
 local main = Instance.new("Frame")
 main.Size = UDim2.fromOffset(410, 290)
 main.Position = UDim2.new(0.5, -205, 0.5, -145)
 main.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
 main.BorderSizePixel = 0
 main.Parent = gui
+corner(main, 14)
 
-Instance.new("UICorner", main).CornerRadius =
-    UDim.new(0, 14)
-
--- Glowing outline
-local outline = Instance.new("UIStroke")
-outline.Color = Color3.fromRGB(255, 0, 40)
-outline.Thickness = 2.5
-outline.Parent = main
+local outline = stroke(main, Color3.fromRGB(255, 0, 40), 2.5)
 
 task.spawn(function()
-    while gui.Parent do
+    while gui.Parent and main.Parent do
         TweenService:Create(outline, TweenInfo.new(1), {
             Transparency = 0.1,
             Thickness = 3.5
         }):Play()
         task.wait(1)
+
+        if not main.Parent then break end
 
         TweenService:Create(outline, TweenInfo.new(1), {
             Transparency = 0.45,
@@ -53,14 +105,12 @@ task.spawn(function()
     end
 end)
 
--- Top accent
 local accent = Instance.new("Frame")
 accent.Size = UDim2.new(1, 0, 0, 4)
 accent.BackgroundColor3 = Color3.fromRGB(255, 0, 40)
 accent.BorderSizePixel = 0
 accent.Parent = main
 
--- Title
 local title = Instance.new("TextLabel")
 title.Size = UDim2.fromOffset(240, 40)
 title.Position = UDim2.fromOffset(18, 17)
@@ -72,7 +122,6 @@ title.TextSize = 23
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = main
 
--- Local execution counter
 local countLabel = Instance.new("TextLabel")
 countLabel.Size = UDim2.fromOffset(125, 28)
 countLabel.Position = UDim2.new(1, -140, 0, 20)
@@ -82,11 +131,8 @@ countLabel.TextColor3 = Color3.fromRGB(255, 45, 70)
 countLabel.Font = Enum.Font.GothamBold
 countLabel.TextSize = 12
 countLabel.Parent = main
+corner(countLabel, 6)
 
-Instance.new("UICorner", countLabel).CornerRadius =
-    UDim.new(0, 6)
-
--- Subtitle
 local subtitle = Instance.new("TextLabel")
 subtitle.Size = UDim2.new(1, -36, 0, 24)
 subtitle.Position = UDim2.fromOffset(18, 58)
@@ -98,7 +144,6 @@ subtitle.TextSize = 12
 subtitle.TextXAlignment = Enum.TextXAlignment.Left
 subtitle.Parent = main
 
--- Key input
 local input = Instance.new("TextBox")
 input.Size = UDim2.new(1, -36, 0, 43)
 input.Position = UDim2.fromOffset(18, 91)
@@ -111,15 +156,9 @@ input.TextSize = 14
 input.ClearTextOnFocus = false
 input.Text = ""
 input.Parent = main
+corner(input, 8)
+stroke(input, Color3.fromRGB(90, 20, 35))
 
-Instance.new("UICorner", input).CornerRadius =
-    UDim.new(0, 8)
-
-local inputStroke = Instance.new("UIStroke")
-inputStroke.Color = Color3.fromRGB(90, 20, 35)
-inputStroke.Parent = input
-
--- Unlock button
 local button = Instance.new("TextButton")
 button.Size = UDim2.new(1, -36, 0, 43)
 button.Position = UDim2.fromOffset(18, 146)
@@ -129,9 +168,7 @@ button.TextColor3 = Color3.new(1, 1, 1)
 button.Font = Enum.Font.GothamBold
 button.TextSize = 15
 button.Parent = main
-
-Instance.new("UICorner", button).CornerRadius =
-    UDim.new(0, 8)
+corner(button, 8)
 
 button.MouseEnter:Connect(function()
     TweenService:Create(button, TweenInfo.new(0.2), {
@@ -145,20 +182,14 @@ button.MouseLeave:Connect(function()
     }):Play()
 end)
 
--- Free script warning
 local warning = Instance.new("Frame")
 warning.Size = UDim2.new(1, -36, 0, 72)
 warning.Position = UDim2.fromOffset(18, 201)
 warning.BackgroundColor3 = Color3.fromRGB(35, 12, 19)
 warning.BorderSizePixel = 0
 warning.Parent = main
-
-Instance.new("UICorner", warning).CornerRadius =
-    UDim.new(0, 8)
-
-local warningStroke = Instance.new("UIStroke")
-warningStroke.Color = Color3.fromRGB(160, 20, 40)
-warningStroke.Parent = warning
+corner(warning, 8)
+stroke(warning, Color3.fromRGB(160, 20, 40))
 
 local warningTitle = Instance.new("TextLabel")
 warningTitle.Size = UDim2.new(1, -16, 0, 24)
@@ -181,50 +212,166 @@ warningText.TextSize = 10
 warningText.TextWrapped = true
 warningText.Parent = warning
 
--- Dragging
-local dragging = false
-local dragStart, startPos
+makeDraggable(main)
 
-main.InputBegan:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1
-    or i.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = i.Position
-        startPos = main.Position
-    end
-end)
+-- SCRIPT LOADER
 
-UIS.InputChanged:Connect(function(i)
-    if dragging and (
-        i.UserInputType == Enum.UserInputType.MouseMovement
-        or i.UserInputType == Enum.UserInputType.Touch
-    ) then
-        local delta = i.Position - dragStart
-        main.Position = UDim2.new(
-            startPos.X.Scale,
-            startPos.X.Offset + delta.X,
-            startPos.Y.Scale,
-            startPos.Y.Offset + delta.Y
-        )
-    end
-end)
-
-UIS.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1
-    or i.UserInputType == Enum.UserInputType.Touch then
-        dragging = false
-    end
-end)
-
--- Unlock
 local busy = false
 
+local function loadSelected(url)
+    gui:Destroy()
+
+    local success, err = pcall(function()
+        loadstring(game:HttpGet(url))()
+    end)
+
+    if not success then
+        warn("SRT.gg loading error: " .. tostring(err))
+    end
+end
+
+-- UI SELECTION WINDOW
+
+local function showSelection()
+    local picker = Instance.new("Frame")
+    picker.Size = UDim2.fromOffset(500, 310)
+    picker.Position = UDim2.new(0.5, -250, 0.5, -155)
+    picker.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+    picker.BorderSizePixel = 0
+    picker.Parent = gui
+    corner(picker, 14)
+
+    local pickerStroke = stroke(
+        picker,
+        Color3.fromRGB(255, 0, 40),
+        2.5
+    )
+
+    local top = Instance.new("Frame")
+    top.Size = UDim2.new(1, 0, 0, 4)
+    top.BackgroundColor3 = Color3.fromRGB(255, 0, 40)
+    top.BorderSizePixel = 0
+    top.Parent = picker
+
+    local heading = Instance.new("TextLabel")
+    heading.Size = UDim2.new(1, -30, 0, 35)
+    heading.Position = UDim2.fromOffset(15, 15)
+    heading.BackgroundTransparency = 1
+    heading.Text = "CHOOSE YOUR UI"
+    heading.TextColor3 = Color3.fromRGB(255, 35, 65)
+    heading.Font = Enum.Font.GothamBold
+    heading.TextSize = 23
+    heading.Parent = picker
+
+    local description = Instance.new("TextLabel")
+    description.Size = UDim2.new(1, -30, 0, 22)
+    description.Position = UDim2.fromOffset(15, 50)
+    description.BackgroundTransparency = 1
+    description.Text = "Select which version you want to load"
+    description.TextColor3 = Color3.fromRGB(145, 145, 155)
+    description.Font = Enum.Font.Gotham
+    description.TextSize = 12
+    description.Parent = picker
+
+    local function createOption(name, image, x, url)
+        local card = Instance.new("TextButton")
+        card.Size = UDim2.fromOffset(220, 190)
+        card.Position = UDim2.fromOffset(x, 90)
+        card.BackgroundColor3 = Color3.fromRGB(25, 25, 31)
+        card.Text = ""
+        card.AutoButtonColor = false
+        card.Parent = picker
+        corner(card, 10)
+
+        local cardStroke = stroke(
+            card,
+            Color3.fromRGB(100, 25, 40),
+            1.5
+        )
+
+        local preview = Instance.new("ImageLabel")
+        preview.Size = UDim2.new(1, -16, 0, 125)
+        preview.Position = UDim2.fromOffset(8, 8)
+        preview.BackgroundColor3 = Color3.fromRGB(18, 18, 23)
+        preview.BorderSizePixel = 0
+        preview.Image = image
+        preview.ScaleType = Enum.ScaleType.Crop
+        preview.Parent = card
+        corner(preview, 7)
+
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.new(1, -12, 0, 35)
+        label.Position = UDim2.fromOffset(6, 142)
+        label.BackgroundTransparency = 1
+        label.Text = name
+        label.TextColor3 = Color3.fromRGB(255, 255, 255)
+        label.Font = Enum.Font.GothamBold
+        label.TextSize = 16
+        label.Parent = card
+
+        card.MouseEnter:Connect(function()
+            TweenService:Create(cardStroke, TweenInfo.new(0.2), {
+                Color = Color3.fromRGB(255, 0, 40),
+                Thickness = 2.5
+            }):Play()
+        end)
+
+        card.MouseLeave:Connect(function()
+            TweenService:Create(cardStroke, TweenInfo.new(0.2), {
+                Color = Color3.fromRGB(100, 25, 40),
+                Thickness = 1.5
+            }):Play()
+        end)
+
+        card.MouseButton1Click:Connect(function()
+            if busy then return end
+            busy = true
+
+            label.Text = "LOADING..."
+            loadSelected(url)
+        end)
+    end
+
+    createOption("OLD RED UI", OLD_IMAGE, 18, OLD_URL)
+    createOption("NEW UI", NEW_IMAGE, 262, NEW_URL)
+
+    makeDraggable(picker)
+
+    task.spawn(function()
+        while picker.Parent do
+            TweenService:Create(pickerStroke, TweenInfo.new(1), {
+                Transparency = 0.1,
+                Thickness = 3.5
+            }):Play()
+            task.wait(1)
+
+            if not picker.Parent then break end
+
+            TweenService:Create(pickerStroke, TweenInfo.new(1), {
+                Transparency = 0.45,
+                Thickness = 2
+            }):Play()
+            task.wait(1)
+        end
+    end)
+end
+
+-- UNLOCK
+
 local function unlock()
-    if busy or input.Text ~= "Free" then
+    if busy then return end
+
+    if input.Text ~= "Love" then
+        input.Text = ""
+        input.PlaceholderText = "Incorrect key. Try again."
+        input.PlaceholderColor3 = Color3.fromRGB(255, 50, 50)
         return
     end
 
     busy = true
+    button.Text = "KEY ACCEPTED"
+
+    task.wait(2)
 
     local close = TweenService:Create(
         main,
@@ -234,20 +381,11 @@ local function unlock()
 
     close:Play()
     close.Completed:Wait()
-    gui:Destroy()
 
-    task.wait(3)
+    main:Destroy()
+    busy = false
 
-    -- NEW SCRIPT URL
-    local success, err = pcall(function()
-        loadstring(game:HttpGet(
-            "https://raw.githubusercontent.com/lovepreetxx657-art/TB3/refs/heads/main/W"
-        ))()
-    end)
-
-    if not success then
-        warn("SRT.gg loading error: " .. tostring(err))
-    end
+    showSelection()
 end
 
 button.MouseButton1Click:Connect(unlock)
