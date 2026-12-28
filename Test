@@ -2222,7 +2222,7 @@ AutoFarms:Toggle({
 })
 
 -- Exact SRTUtilityUI code requested to open when clicking the button
-local function LaunchSRTUtilityUI()
+local function LaunchSRTUtilityUI(mode)
 	local player = LocalPlayer or Players.LocalPlayer
 	if not player then
 		return
@@ -2233,6 +2233,7 @@ local function LaunchSRTUtilityUI()
 		return
 	end
 
+	local uiMode = (mode == "dupe") and "dupe" or "sell"
 	local existing = playerGui:FindFirstChild("SRT_AutoDupeUI")
 	if existing then
 		existing:Destroy()
@@ -2427,8 +2428,13 @@ local function LaunchSRTUtilityUI()
 
 	local mainFrame = Instance.new("Frame")
 	mainFrame.Name = "MainFrame"
-	mainFrame.Size = UDim2.fromOffset(300, 504)
-	mainFrame.Position = UDim2.new(0.5, -150, 0.5, -252)
+	if uiMode == "dupe" then
+		mainFrame.Size = UDim2.fromOffset(300, 196)
+		mainFrame.Position = UDim2.new(0.5, -150, 0.5, -98)
+	else
+		mainFrame.Size = UDim2.fromOffset(300, 504)
+		mainFrame.Position = UDim2.new(0.5, -150, 0.5, -252)
+	end
 	mainFrame.BackgroundColor3 = THEME.bg
 	mainFrame.BorderSizePixel = 0
 	mainFrame.Active = true
@@ -2467,7 +2473,7 @@ local function LaunchSRTUtilityUI()
 	titleLabel.Size = UDim2.new(1, -76, 1, 0)
 	titleLabel.Position = UDim2.fromOffset(26, 0)
 	titleLabel.BackgroundTransparency = 1
-	titleLabel.Text = "SRT.gg | Auto Dupe & Auto Take"
+	titleLabel.Text = (uiMode == "dupe") and "SRT.gg | Auto Dupe Menu" or "SRT.gg | Auto Dupe & Auto Take"
 	titleLabel.TextColor3 = THEME.text
 	titleLabel.Font = Enum.Font.GothamBold
 	titleLabel.TextSize = 13
@@ -2710,7 +2716,7 @@ local function LaunchSRTUtilityUI()
 	autoStartStroke.Color = THEME.accent
 	autoStartStroke.Thickness = 1.3
 
-	-- Guide TextBox under Auto Dupe/Sell
+	-- Guide TextBox under Auto Dupe/Sell (sell mode only)
 	local dupeSellGuideBox = Instance.new("TextBox")
 	dupeSellGuideBox.Name = "AutoDupeSellGuideBox"
 	dupeSellGuideBox.Size = UDim2.new(1, 0, 0, 86)
@@ -2738,6 +2744,16 @@ local function LaunchSRTUtilityUI()
 	guidePad.PaddingLeft = UDim.new(0, 8)
 	guidePad.PaddingRight = UDim.new(0, 8)
 	guidePad.Parent = dupeSellGuideBox
+
+	if uiMode == "dupe" then
+		divider.Visible = false
+		dropdownBtn.Visible = false
+		autoTakeToggleBtn.Visible = false
+		divider2.Visible = false
+		startDropdownBtn.Visible = false
+		autoStartBtn.Visible = false
+		dupeSellGuideBox.Visible = false
+	end
 
 	-- Floating dropdown menu for Auto Take (InvData)
 	local dropdownList = Instance.new("ScrollingFrame")
@@ -3792,7 +3808,7 @@ DupeSection:Button({
 		task.spawn(function()
 			task.wait(0.2)
 			if _SRT_Active then
-				LaunchSRTUtilityUI()
+				LaunchSRTUtilityUI("dupe")
 			end
 		end)
 	end
@@ -3804,7 +3820,7 @@ MoneySection:Button({
 	Callback = function()
 		task.spawn(function()
 			if _SRT_Active then
-				LaunchSRTUtilityUI()
+				LaunchSRTUtilityUI("sell")
 			end
 		end)
 	end
