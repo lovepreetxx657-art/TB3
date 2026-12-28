@@ -1,1 +1,517 @@
+local Players = cloneref and cloneref(game:GetService("Players")) or game:GetService("Players")
+local UserInputService = cloneref and cloneref(game:GetService("UserInputService")) or game:GetService("UserInputService")
+local RunService = cloneref and cloneref(game:GetService("RunService")) or game:GetService("RunService")
+local TeleportService = cloneref and cloneref(game:GetService("TeleportService")) or game:GetService("TeleportService")
+local HttpService = cloneref and cloneref(game:GetService("HttpService")) or game:GetService("HttpService")
+local ReplicatedStorage = cloneref and cloneref(game:GetService("ReplicatedStorage")) or game:GetService("ReplicatedStorage")
+local LocalPlayer = Players.LocalPlayer
 
+local FINAL_CF = CFrame.new(-1567, 258, -1174)
+
+local activeRunId = 0
+local loopEnabled = true
+local hopInProgress = false
+local skipToFinal = false
+
+-- Pacing & server-hop knobs
+local TP_SETTLE_WAIT = 0.25
+local ARRIVAL_TIMEOUT = 1.1
+local TRUCK_REFIRE_WAIT = 0.2
+local LOOP_DELAY = 0.15
+local EMPTY_FOLDER_LIMIT = 3
+
+local lockConn
+local alertConn
+local savedMoveState = nil
+
+local function ClearMovementLock()
+	if lockConn then
+		lockConn:Disconnect()
+		lockConn = nil
+	end
+
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+	if hrp then
+		pcall(function()
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+		end)
+	end
+
+	if hum and savedMoveState then
+		pcall(function()
+			hum.WalkSpeed = savedMoveState.WalkSpeed
+			if hum.UseJumpPower then
+				hum.JumpPower = savedMoveState.JumpPower
+			else
+				hum.JumpHeight = savedMoveState.JumpHeight
+			end
+		end)
+	end
+	savedMoveState = nil
+end
+
+local function EnableMovementLock()
+	ClearMovementLock()
+
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not (hum and hrp) then return end
+
+	savedMoveState = {
+		WalkSpeed = hum.WalkSpeed,
+		JumpPower = hum.JumpPower,
+		JumpHeight = hum.JumpHeight,
+		UseJumpPower = hum.UseJumpPower,
+	}
+
+	hum.WalkSpeed = 0
+	if hum.UseJumpPower then
+		hum.JumpPower = 0
+	else
+		hum.JumpHeight = 0
+	end
+
+	lockConn = RunService.Stepped:Connect(function()
+		if not loopEnabled or not hrp.Parent then return end
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+	end)
+end
+
+local function StopTP()
+	loopEnabled = false
+	skipToFinal = false
+	activeRunId += 1
+	getgenv().SwimMethod = false
+	ClearMovementLock()
+	if alertConn then
+		alertConn:Disconnect()
+		alertConn = nil
+	end
+	if type(getgenv().SRT_IceBoxStop) == "function" then
+		pcall(getgenv().SRT_IceBoxStop)
+		getgenv().SRT_IceBoxStop = nil
+	end
+end
+
+local function HopToDifferentServer()
+	if hopInProgress then return end
+	hopInProgress = true
+	StopTP()
+
+	local placeId = game.PlaceId
+	local currentJobId = game.JobId
+	local candidates = {}
+
+	local httpOk, rawBody = pcall(function()
+		local url = string.format(
+			"https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100",
+			placeId
+		)
+		return game:HttpGet(url)
+	end)
+
+	if httpOk and type(rawBody) == "string" then
+		local decodeOk, decoded = pcall(function()
+			return HttpService:JSONDecode(rawBody)
+		end)
+		if decodeOk and type(decoded) == "table" and type(decoded.data) == "table" then
+			for _, server in ipairs(decoded.data) do
+				if type(server.id) == "string"
+					and server.id ~= ""
+					and server.id ~= currentJobId
+					and (tonumber(server.playing) or 0) < (tonumber(server.maxPlayers) or math.huge)
+				then
+					table.insert(candidates, server.id)
+				end
+			end
+		end
+	end
+
+	if #candidates > 0 then
+		local targetJobId = candidates[math.random(1, #candidates)]
+		print("[SRT] Server hopping to:", targetJobId)
+		local tpOk = pcall(function()
+			TeleportService:TeleportToPlaceInstance(placeId, targetJobId, LocalPlayer)
+		end)
+		if tpOk then return end
+	end
+
+	print("[SRT] Fallback server hop via TeleportAsync/Teleport")
+	pcall(function()
+		if TeleportService.TeleportAsync then
+			TeleportService:TeleportAsync(placeId, { LocalPlayer })
+		else
+			TeleportService:Teleport(placeId, LocalPlayer)
+		end
+	end)
+end
+
+local function WaitForArrival(hrp, targetPos, maxWait)
+	local deadline = os.clock() + (maxWait or ARRIVAL_TIMEOUT)
+	repeat
+		task.wait(0.04)
+	until not loopEnabled
+		or not hrp.Parent
+		or (hrp.Position - targetPos).Magnitude <= 8
+		or os.clock() >= deadline
+end
+
+local function TeleportToCFrame(targetCF, waitAfter, timeout)
+	if not loopEnabled then return false end
+
+	activeRunId += 1
+	local runId = activeRunId
+	local active = true
+
+	local stopConn
+	local function cleanup()
+		if not active then return end
+		active = false
+		getgenv().SwimMethod = false
+		if stopConn then
+			stopConn:Disconnect()
+			stopConn = nil
+		end
+	end
+
+	getgenv().SRT_IceBoxStop = cleanup
+	stopConn = UserInputService.InputBegan:Connect(function(input, gp)
+		if not gp and input.KeyCode == Enum.KeyCode.P then
+			StopTP()
+			cleanup()
+		end
+	end)
+
+	if type(getgenv().FastTP) == "function" then
+		pcall(getgenv().FastTP, targetCF)
+		cleanup()
+		EnableMovementLock()
+		task.wait(waitAfter or TP_SETTLE_WAIT)
+		return loopEnabled
+	end
+
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not (hrp and hum) then
+		cleanup()
+		return false
+	end
+
+	getgenv().SwimMethod = true
+	pcall(function() hum:ChangeState(Enum.HumanoidStateType.FallingDown) end)
+
+	local start = os.clock()
+	local maxWait = timeout or 1.3
+	repeat
+		task.wait(0.04)
+	until not active
+		or not loopEnabled
+		or runId ~= activeRunId
+		or LocalPlayer:GetAttribute("LastACPos") == nil
+		or (os.clock() - start) > maxWait
+
+	if active and loopEnabled and runId == activeRunId and hrp.Parent then
+		hrp.CFrame = targetCF
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		WaitForArrival(hrp, targetCF.Position, ARRIVAL_TIMEOUT)
+		EnableMovementLock()
+		task.wait(0.06)
+	end
+
+	pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+	cleanup()
+
+	if loopEnabled then
+		task.wait(waitAfter or TP_SETTLE_WAIT)
+	end
+	return loopEnabled and (runId == activeRunId)
+end
+
+local function ForceFirePrompt(prompt)
+	if prompt and prompt:IsA("ProximityPrompt") and typeof(fireproximityprompt) == "function" then
+		return pcall(fireproximityprompt, prompt)
+	end
+	return false
+end
+
+local function GetPromptPart(prompt)
+	local parent = prompt.Parent
+	if parent and parent:IsA("Attachment") then
+		parent = parent.Parent
+	end
+	return parent and parent:IsA("BasePart") and parent or nil
+end
+
+local function IsPickUpPrompt(prompt, itemName)
+	local action = string.lower(prompt.ActionText or "")
+	local objText = string.lower(prompt.ObjectText or "")
+	local name = string.lower(prompt.Name or "")
+	local targetName = itemName and string.lower(itemName) or nil
+
+	if string.find(action, "pick up", 1, true)
+		or string.find(action, "pickup", 1, true)
+		or string.find(objText, "pick up", 1, true)
+		or string.find(name, "pick", 1, true)
+	then
+		return true
+	end
+
+	if targetName and (string.find(name, targetName, 1, true) or string.find(objText, targetName, 1, true)) then
+		return true
+	end
+
+	return false
+end
+
+local function FindNearestPrompt(rootContainer, maxDist, predicate)
+	local char = LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root then return nil end
+
+	local container = rootContainer or workspace
+	local nearest, shortest = nil, maxDist or 50
+
+	for _, obj in ipairs(container:GetDescendants()) do
+		if obj:IsA("ProximityPrompt") and obj.Enabled then
+			if not predicate or predicate(obj) then
+				local part = GetPromptPart(obj)
+				if part then
+					local dist = (root.Position - part.Position).Magnitude
+					if dist < shortest then
+						nearest = obj
+						shortest = dist
+					end
+				end
+			end
+		end
+	end
+
+	return nearest
+end
+
+local function FireNearestPrompt(rootContainer, maxDist, predicate)
+	local nearest = FindNearestPrompt(rootContainer, maxDist, predicate)
+	if nearest and ForceFirePrompt(nearest) then
+		return nearest
+	end
+	return nil
+end
+
+local function FireTruckPickupPrompts(rememberedPrompt, itemName)
+	local fired = false
+
+	if rememberedPrompt and rememberedPrompt:IsA("ProximityPrompt") then
+		if ForceFirePrompt(rememberedPrompt) then
+			fired = true
+		end
+	end
+
+	local char = LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root then
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if obj:IsA("ProximityPrompt") and IsPickUpPrompt(obj, itemName) then
+				local part = GetPromptPart(obj)
+				if part and (root.Position - part.Position).Magnitude <= 65 then
+					if ForceFirePrompt(obj) then
+						fired = true
+					end
+				end
+			end
+		end
+	end
+
+	if not fired then
+		local fallback = FindNearestPrompt(workspace, 65)
+		if fallback and ForceFirePrompt(fallback) then
+			fired = true
+		end
+	end
+
+	if not fired then
+		warn("[SRT] Truck pickup prompt did not fire for:", itemName)
+	end
+	return fired
+end
+
+local function FireFinalCoordinatesTwice()
+	skipToFinal = false
+	if not TeleportToCFrame(FINAL_CF, 0.22) then return false end
+	for i = 1, 2 do
+		if not loopEnabled then return false end
+		FireNearestPrompt(workspace, 45)
+		if i < 2 then
+			task.wait(0.06)
+		end
+	end
+	return true
+end
+
+local function ConnectCarryAlertListener()
+	if alertConn then
+		alertConn:Disconnect()
+		alertConn = nil
+	end
+
+	local ok, event = pcall(function()
+		return ReplicatedStorage:WaitForChild("server", 5)
+	end)
+	if not (ok and event and event:FindFirstChild("OnClientEvent")) then
+		return
+	end
+
+	local onClientEvent = event.OnClientEvent
+	if typeof(onClientEvent) == "RBXScriptSignal" then
+		alertConn = onClientEvent:Connect(function(channel, message)
+			if channel == "alert" and message == "Already carrying a tool!" then
+				skipToFinal = true
+			end
+		end)
+	end
+end
+
+local function GetTruckPart()
+	local workTrucks = workspace:FindFirstChild("WorkTrucks")
+	local truck = workTrucks and workTrucks:FindFirstChild("1993 Ford F-150")
+	local truckPart = truck
+		and truck:FindFirstChild("Body")
+		and truck.Body:FindFirstChild("Actual Body")
+		and truck.Body["Actual Body"]:FindFirstChild("5")
+	return truck, truckPart
+end
+
+local function GetRandomStealableItem(stealable)
+	local items = {}
+	for _, item in ipairs(stealable:GetChildren()) do
+		local part = item:IsA("BasePart") and item
+			or (item:IsA("Model") and (item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart", true)))
+			or item:FindFirstChildWhichIsA("BasePart", true)
+		if part then
+			table.insert(items, { item = item, part = part })
+		end
+	end
+	if #items == 0 then
+		return nil
+	end
+	return items[math.random(1, #items)]
+end
+
+-- Clean up any prior run before starting
+if type(getgenv().SRT_StopLoop) == "function" then
+	pcall(getgenv().SRT_StopLoop)
+end
+if type(getgenv().SRT_IceBoxStop) == "function" then
+	pcall(getgenv().SRT_IceBoxStop)
+	getgenv().SRT_IceBoxStop = nil
+end
+
+ConnectCarryAlertListener()
+
+local stealable = workspace:WaitForChild("Stealable", 6)
+if not stealable then
+	warn("Stealable folder not found")
+	HopToDifferentServer()
+	return
+end
+
+-- ONE-TIME STARTUP: spawn truck / first coordinates -> fire prompt
+TeleportToCFrame(CFrame.new(-1566, 258, -1182), 0.25)
+FireNearestPrompt(workspace, 45)
+task.wait(0.1)
+
+local emptyFolderStrikes = 0
+
+-- REPEAT LOOP: random item -> truck "5" -> pickup prompt -> final coords (2x)
+while loopEnabled do
+	if skipToFinal then
+		if not FireFinalCoordinatesTwice() then break end
+		task.wait(LOOP_DELAY)
+		continue
+	end
+
+	local selected = GetRandomStealableItem(stealable)
+	if not selected then
+		emptyFolderStrikes += 1
+		warn(string.format("[SRT] Stealable empty (%d/%d)", emptyFolderStrikes, EMPTY_FOLDER_LIMIT))
+		if emptyFolderStrikes >= EMPTY_FOLDER_LIMIT then
+			HopToDifferentServer()
+			break
+		end
+		task.wait(0.5)
+		continue
+	end
+
+	local savedItemName = selected.item.Name
+	if not TeleportToCFrame(selected.part.CFrame, 0.22) then break end
+
+	if skipToFinal then
+		if not FireFinalCoordinatesTwice() then break end
+		task.wait(LOOP_DELAY)
+		continue
+	end
+
+	local rememberedPrompt = selected.item:FindFirstChildWhichIsA("ProximityPrompt", true)
+		or FindNearestPrompt(selected.item, 45)
+
+	if not rememberedPrompt then
+		emptyFolderStrikes += 1
+		warn(string.format("[SRT] Item prompt not found for %s (%d/%d)", savedItemName, emptyFolderStrikes, EMPTY_FOLDER_LIMIT))
+		if emptyFolderStrikes >= EMPTY_FOLDER_LIMIT then
+			HopToDifferentServer()
+			break
+		end
+		task.wait(LOOP_DELAY)
+		continue
+	end
+
+	emptyFolderStrikes = 0
+
+	ForceFirePrompt(rememberedPrompt)
+	task.wait(0.18)
+	if not loopEnabled then break end
+
+	if skipToFinal then
+		if not FireFinalCoordinatesTwice() then break end
+		task.wait(LOOP_DELAY)
+		continue
+	end
+
+	-- Truck part "5" -> fire nearest prompt once -> wait 0.2s -> fire pickup/saved prompt
+	local truck, truckPart = GetTruckPart()
+	if truckPart and truckPart:IsA("BasePart") then
+		if not TeleportToCFrame(truckPart.CFrame, 0.22) then break end
+		FireNearestPrompt(truck, 55)
+	else
+		warn("Truck part '5' not found")
+	end
+
+	task.wait(TRUCK_REFIRE_WAIT)
+	if not loopEnabled then break end
+
+	if skipToFinal then
+		if not FireFinalCoordinatesTwice() then break end
+		task.wait(LOOP_DELAY)
+		continue
+	end
+
+	FireTruckPickupPrompts(rememberedPrompt, savedItemName)
+
+	task.wait(0.15)
+	if not loopEnabled then break end
+
+	-- Final coordinates -> fire nearest prompt 2 times, then loop back to a random Stealable item
+	if not FireFinalCoordinatesTwice() then break end
+
+	task.wait(LOOP_DELAY)
+end
+
+ClearMovementLock()
+getgenv().SRT_StopLoop = StopTP
