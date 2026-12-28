@@ -1,4 +1,4 @@
--- Edited & cleaned W.txt (SRT.gg | Evenesce)
+-- Fixed W.txt (nil-call & executor compatibility guards)
 -- Destroy any previous SRT.gg instance before initializing
 if type(getgenv().SRT_DestroyPrevious) == "function" then
 	pcall(getgenv().SRT_DestroyPrevious)
@@ -22,7 +22,59 @@ local function TrackInst(inst)
 	return inst
 end
 
-local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/chromatiks/evenesce/refs/heads/main/library.lua"))()
+local Library = (function()
+	local url = "https://raw.githubusercontent.com/chromatiks/evenesce/refs/heads/main/library.lua"
+	local httpGet = (type(game.HttpGet) == "function" and game.HttpGet) or (type(syn) == "table" and syn.request and nil) or nil
+	local raw = nil
+	if httpGet then
+		local ok, res = pcall(httpGet, game, url)
+		if ok and type(res) == "string" and #res > 0 then raw = res end
+	end
+	if not raw and type(request) == "function" then
+		local ok, res = pcall(request, { Url = url, Method = "GET" })
+		if ok and type(res) == "table" and type(res.Body) == "string" then raw = res.Body end
+	end
+	if not raw then
+		warn("[SRT.gg] Failed to fetch Evenesce library; using minimal fallback UI.")
+		return {
+			Notification = function() end,
+			Window = function()
+				local stubTab = {
+					SubSection = function()
+						local stubSec = {
+							Section = function()
+								return {
+									Toggle = function() return { Keybind = function() end } end,
+									Slider = function() end,
+									Dropdown = function() end,
+									Button = function() end,
+								}
+							end,
+						}
+						return stubSec
+					end,
+				}
+				return {
+					Watermark = function() end,
+					Tab = function() return stubTab end,
+				}
+			end,
+			Flags = {},
+		}
+	end
+	local loader = (type(loadstring) == "function" and loadstring) or load
+	local okChunk, chunk = pcall(loader, raw)
+	if not okChunk or type(chunk) ~= "function" then
+		warn("[SRT.gg] Library chunk compile failed; using minimal fallback.")
+		return { Notification = function() end, Window = function() return { Watermark = function() end, Tab = function() return { SubSection = function() return { Section = function() return { Toggle = function() return { Keybind = function() end } end, Slider = function() end, Dropdown = function() end, Button = function() end } end } end } end } end, Flags = {} }
+	end
+	local okExec, lib = pcall(chunk)
+	if not okExec or type(lib) ~= "table" then
+		warn("[SRT.gg] Library execution failed; using minimal fallback.")
+		return { Notification = function() end, Window = function() return { Watermark = function() end, Tab = function() return { SubSection = function() return { Section = function() return { Toggle = function() return { Keybind = function() end } end, Slider = function() end, Dropdown = function() end, Button = function() end } end } end } end } end, Flags = {} }
+	end
+	return lib
+end)()
 
 local function Notify(text, duration, icon)
 	if not _SRT_Active then return end
@@ -175,7 +227,11 @@ if not getexecutorname then
 	getexecutorname = identifyexecutor or function() return "Unknown" end
 end
 
-local cloneref = cloneref or function(...) return ... end
+local cloneref = (type(cloneref) == "function" and cloneref) or function(...) return ... end
+if type(getgenv) ~= "function" then
+	local _env = _G
+	getgenv = function() return _env end
+end
 
 local Services = setmetatable({}, {
 	__index = LPH_NO_VIRTUALIZE(function(_, service)
@@ -223,7 +279,7 @@ if isfunctionhooked and LPH_OBFUSCATED then
 end
 
 local Player = LocalPlayer
-local DEFAULT_ICON = Mouse.Icon
+local DEFAULT_ICON = (Mouse and Mouse.Icon) or ""
 
 local function HasTool()
 	local char = Player.Character
@@ -686,7 +742,7 @@ if Game_Name == "The Bronx" then
 					local owner = v:FindFirstChild("PlayerName")
 					local prompt = v:FindFirstChild("stealprompt")
 					if prompt and (not owner or owner.Value ~= LocalPlayer.Name) and (v.Position - hrp.Position).Magnitude < 5 then
-						pcall(fireproximityprompt, prompt)
+						if type(fireproximityprompt) == "function" then pcall(fireproximityprompt, prompt) end
 					end
 				end
 			end
@@ -2701,7 +2757,7 @@ do
 		Callback = function()
 			local servers, cursor = {}, ""
 			repeat
-				local ok, raw = pcall(function() return game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100" .. (cursor ~= "" and "&cursor=" .. cursor or "")) end)
+				local ok, raw = pcall(function() return type(game.HttpGet) == "function" and game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100" .. (cursor ~= "" and "&cursor=" .. cursor or "")) or "" end)
 				if not ok then break end
 				local okDecode, data = pcall(function() return HttpService:JSONDecode(raw) end)
 				if not okDecode or type(data) ~= "table" then break end
@@ -2717,7 +2773,7 @@ do
 		Callback = function()
 			local servers, cursor = {}, ""
 			repeat
-				local ok, raw = pcall(function() return game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100" .. (cursor ~= "" and "&cursor=" .. cursor or "")) end)
+				local ok, raw = pcall(function() return type(game.HttpGet) == "function" and game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100" .. (cursor ~= "" and "&cursor=" .. cursor or "")) or "" end)
 				if not ok then break end
 				local okDecode, data = pcall(function() return HttpService:JSONDecode(raw) end)
 				if not okDecode or type(data) ~= "table" then break end
@@ -2748,7 +2804,7 @@ do
 			if not moneyFolder then pcall(ForceUnifiedTeleport, OldCFrame); continue end
 			for i = 1, 3 do
 				local prompt = moneyFolder:FindFirstChild("StudioPay" .. i) and moneyFolder["StudioPay" .. i]:FindFirstChild("Prompt", true)
-				if prompt and prompt.Enabled and prompt.Parent and prompt.Parent:IsA("BasePart") then pcall(ForceUnifiedTeleport, prompt.Parent.CFrame); task.wait(0.1); pcall(fireproximityprompt, prompt); task.wait(0.1) end
+				if prompt and prompt.Enabled and prompt.Parent and prompt.Parent:IsA("BasePart") then pcall(ForceUnifiedTeleport, prompt.Parent.CFrame); task.wait(0.1); if type(fireproximityprompt) == "function" then pcall(fireproximityprompt, prompt) end; task.wait(0.1) end
 			end
 			pcall(ForceUnifiedTeleport, OldCFrame)
 			if Config.TheBronx.Farms.AFKCheck and SharedSafePosition then
@@ -2800,7 +2856,7 @@ do
 				local wall, prompt = GetFreeWall()
 				if wall and prompt then
 					ForceUnifiedTeleport(wall.CFrame)
-					repeat pcall(fireproximityprompt, prompt); RunService.Heartbeat:Wait()
+					repeat if type(fireproximityprompt) == "function" then pcall(fireproximityprompt, prompt) end; RunService.Heartbeat:Wait()
 					until not _SRT_Active or not char:FindFirstChild("PlyWood") or not prompt.Enabled or not Config.TheBronx.Farms.FarmConstructionJob
 				end
 			end
@@ -2841,7 +2897,7 @@ do
 				end
 			end
 			if Workspace:FindFirstChild("sellgold") and Workspace.sellgold:FindFirstChild("ClickDetector") then
-				ForceUnifiedTeleport(Workspace.sellgold.CFrame); task.wait(0.1); pcall(fireclickdetector, Workspace.sellgold.ClickDetector)
+				ForceUnifiedTeleport(Workspace.sellgold.CFrame); task.wait(0.1); if type(fireclickdetector) == "function" then pcall(fireclickdetector, Workspace.sellgold.ClickDetector) end
 			end
 			pcall(ForceUnifiedTeleport, OldCFrame)
 		end
@@ -2869,7 +2925,7 @@ do
 				if takeMoney then
 					for _, item in ipairs(takeMoney:GetChildren()) do
 						local prompt = item:IsA("BasePart") and item:FindFirstChildWhichIsA("ProximityPrompt", true)
-						if prompt then ForceUnifiedTeleport(item.CFrame); pcall(fireproximityprompt, prompt); task.wait() end
+						if prompt then ForceUnifiedTeleport(item.CFrame); if type(fireproximityprompt) == "function" then pcall(fireproximityprompt, prompt) end; task.wait() end
 					end
 				end
 				task.wait(0.2); pcall(ForceUnifiedTeleport, OldCFrame)
@@ -2888,7 +2944,7 @@ do
 					local prompt = v:FindFirstChild("ProximityPrompt")
 					if prompt and prompt.Enabled then
 						local oldHold = prompt.HoldDuration; prompt.HoldDuration = 0
-						ForceUnifiedTeleport(v.CFrame + Vector3.new(0, 3, 0)); task.wait(0.3); pcall(fireproximityprompt, prompt); task.wait(0.3)
+						ForceUnifiedTeleport(v.CFrame + Vector3.new(0, 3, 0)); task.wait(0.3); if type(fireproximityprompt) == "function" then pcall(fireproximityprompt, prompt) end; task.wait(0.3)
 						prompt.HoldDuration = oldHold
 					end
 				end
@@ -2983,7 +3039,7 @@ do
 							local click = item:FindFirstChild("ClickDetector", true)
 							if click and fireclickdetector then
 								click.MaxActivationDistance = math.huge
-								pcall(fireclickdetector, click); task.wait(0.1); pcall(fireclickdetector, click)
+								if type(fireclickdetector) == "function" then pcall(fireclickdetector, click) end; task.wait(0.1); if type(fireclickdetector) == "function" then pcall(fireclickdetector, click) end
 							end
 							task.wait(0.01); ForceUnifiedTeleport(OldCFrame); task.wait(0.25)
 						end
@@ -3012,7 +3068,7 @@ do
 		local function fireCleanPromptSafe(prompt)
 			if prompt and prompt:IsA("ProximityPrompt") then
 				local oldHold = prompt.HoldDuration; prompt.HoldDuration = 0
-				pcall(fireproximityprompt, prompt); prompt.HoldDuration = oldHold
+				if type(fireproximityprompt) == "function" then pcall(fireproximityprompt, prompt) end; prompt.HoldDuration = oldHold
 			end
 		end
 		local function equipCleanToolByName(toolName)
@@ -3245,8 +3301,7 @@ do
 					dragInput = input
 				end
 			end)
-			TrackConn(UserInputService.InputChanged:Connect(function(input)
-				if not dupeActive or not _SRT_Active then dragging = false; return end
+			UserInputService.InputChanged:Connect(function(input)
 				if input == dragInput and dragging then
 					local delta = input.Position - dragStart
 					mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
@@ -3752,7 +3807,6 @@ do
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
-		if not _SRT_Active then dragging = false; return end
 		if dragging and input == dragInput then
 			local delta = input.Position - dragStart
 			if delta.Magnitude > 5 then moved = true end
