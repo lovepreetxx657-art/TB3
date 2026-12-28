@@ -1,3 +1,4 @@
+-- Destroy any previous SRT.gg instance before initializing
 if type(getgenv().SRT_DestroyPrevious) == "function" then
 	pcall(getgenv().SRT_DestroyPrevious)
 end
@@ -20,38 +21,7 @@ local function TrackInst(inst)
 	return inst
 end
 
-local Library = (function()
-	local url = "https://raw.githubusercontent.com/chromatiks/evenesce/refs/heads/main/library.lua"
-	local raw = nil
-	if type(game.HttpGet) == "function" then
-		local ok, res = pcall(game.HttpGet, game, url)
-		if ok and type(res) == "string" and #res > 0 then raw = res end
-	end
-	if not raw and type(request) == "function" then
-		local ok, res = pcall(request, { Url = url, Method = "GET" })
-		if ok and type(res) == "table" and type(res.Body) == "string" then raw = res.Body end
-	end
-	if not raw then
-		return {
-			Notification = function() end,
-			Window = function()
-				local stubSec = { Section = function() return { Toggle = function() return { Keybind = function() end } end, Slider = function() end, Dropdown = function() end, Button = function() end } end }
-				return { Watermark = function() end, Tab = function() return { SubSection = function() return stubSec end } end }
-			end,
-			Flags = {},
-		}
-	end
-	local loader = (type(loadstring) == "function" and loadstring) or load
-	local okChunk, chunk = pcall(loader, raw)
-	if not okChunk or type(chunk) ~= "function" then
-		return { Notification = function() end, Window = function() return { Watermark = function() end, Tab = function() return { SubSection = function() return { Section = function() return { Toggle = function() return { Keybind = function() end } end, Slider = function() end, Dropdown = function() end, Button = function() end } end } end } end } end, Flags = {} }
-	end
-	local okExec, lib = pcall(chunk)
-	if not okExec or type(lib) ~= "table" then
-		return { Notification = function() end, Window = function() return { Watermark = function() end, Tab = function() return { SubSection = function() return { Section = function() return { Toggle = function() return { Keybind = function() end } end, Slider = function() end, Dropdown = function() end, Button = function() end } end } end } end } end, Flags = {} }
-	end
-	return lib
-end)()
+local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/chromatiks/evenesce/refs/heads/main/library.lua"))()
 
 local function Notify(text, duration, icon)
 	if not _SRT_Active then return end
@@ -75,10 +45,6 @@ getgenv().SRT_DestroyPrevious = function()
 	getgenv().RingBellLoop = false
 	getgenv().RingOnlyRunId = (getgenv().RingOnlyRunId or 0) + 1
 	_G.RainbowCarEnabled = false
-	if _G.RainbowCarThread then
-		pcall(function() task.cancel(_G.RainbowCarThread) end)
-		_G.RainbowCarThread = nil
-	end
 
 	pcall(function()
 		if type(getgenv().ResetAutoDupeState) == "function" then
@@ -204,11 +170,7 @@ if not getexecutorname then
 	getexecutorname = identifyexecutor or function() return "Unknown" end
 end
 
-local cloneref = (type(cloneref) == "function" and cloneref) or function(...) return ... end
-if type(getgenv) ~= "function" then
-	local _env = _G
-	getgenv = function() return _env end
-end
+local cloneref = cloneref or function(...) return ... end
 
 local Services = setmetatable({}, {
 	__index = LPH_NO_VIRTUALIZE(function(_, service)
@@ -256,7 +218,7 @@ if isfunctionhooked and LPH_OBFUSCATED then
 end
 
 local Player = LocalPlayer
-local DEFAULT_ICON = (Mouse and Mouse.Icon) or ""
+local DEFAULT_ICON = Mouse.Icon
 
 local function HasTool()
 	local char = Player.Character
@@ -719,7 +681,7 @@ if Game_Name == "The Bronx" then
 					local owner = v:FindFirstChild("PlayerName")
 					local prompt = v:FindFirstChild("stealprompt")
 					if prompt and (not owner or owner.Value ~= LocalPlayer.Name) and (v.Position - hrp.Position).Magnitude < 5 then
-						if type(fireproximityprompt) == "function" then pcall(fireproximityprompt, prompt) end
+						pcall(fireproximityprompt, prompt)
 					end
 				end
 			end
@@ -1853,8 +1815,6 @@ do
 	local SelectSec = PlrSub:Section({ Name = "Select Player" })
 	local ActionSec = PlrSub:Section({ Name = "Player Actions", Side = "Right" })
 
-
-
 	local function getPlayerNames()
 		local items = {}
 		for _, plr in ipairs(Players:GetPlayers()) do if plr ~= LocalPlayer then table.insert(items, plr.Name) end end
@@ -2049,14 +2009,187 @@ do
 	ActionSec:Toggle({ Name = "Bring Player - Client", Flag = "BringP_TheBronx", Default = false, Callback = function(s) Config.TheBronx.PlayerUtilities.BringingPlayer = s end })
 	ActionSec:Toggle({ Name = "Bug/Kill Player - Vehicle", Flag = "BugP_TheBronx", Default = false, Callback = function(s) Config.TheBronx.PlayerUtilities.BugPlayer = s end })
 	ActionSec:Toggle({ Name = "Auto Kill - Hold Gun", Flag = "AutoKillP_TheBronx", Default = false, Callback = function(s) Config.TheBronx.PlayerUtilities.AutoKill = s end })
-	ActionSec:Button({ Name = "Kill Player - Hold Gun", Callback = function()
-			local selName, p = SRT_GetSelectedPlayer()
-			if not p or not p.Character then Notify("Select a player first!", 2, "x"); return end
-			_G.SRT_SelectedPlayer = selName
-			if not hasGunInHand() then BigGunNotify("nogun"); return end
-			BigGunNotify("ammo")
-			task.spawn(function() wsSlimeKill(p) end)
-			Notify("Killed " .. selName, 2, "check")
+	ActionSec:Toggle({ Name = "Auto Ragdoll - Hold Gun", Flag = "AutoRagdollP_TheBronx", Default = false, Callback = function(s) Config.TheBronx.PlayerUtilities.AutoRagdoll = s end })
+	ActionSec:Toggle({ Name = "Ragdoll All - Hold Gun", Flag = "KillGunsFling", Default = false, Callback = function(s) getgenv().FlingAll = s end })
+
+	ActionSec:Button({ Name = "Teleport To Player", Callback = function() local hrp = Players:FindFirstChild(Config.TheBronx.PlayerUtilities.SelectedPlayer or "") and Players[Config.TheBronx.PlayerUtilities.SelectedPlayer].Character and Players[Config.TheBronx.PlayerUtilities.SelectedPlayer].Character:FindFirstChild("HumanoidRootPart"); if hrp then task.spawn(ForceUnifiedTeleport, hrp.CFrame) end end })
+	ActionSec:Button({
+		Name = "Show Player Money",
+		Callback = function()
+			local p = Players:FindFirstChild(Config.TheBronx.PlayerUtilities.SelectedPlayer or "")
+			if not p or not p:FindFirstChild("stored") then return Notify("Player or stored not found", 3, "alert-triangle") end
+			local s = p.stored
+			Notify("Bank: " .. (s:FindFirstChild("Bank") and tostring(s.Bank.Value) or "N/A") .. " | Filthy Stack: " .. (s:FindFirstChild("FilthyStack") and tostring(s.FilthyStack.Value) or "N/A") .. " | Wallet: " .. (s:FindFirstChild("Money") and tostring(s.Money.Value) or "N/A"), 5, "dollar-sign")
+		end
+	})
+	ActionSec:Button({ Name = "Kill Player - Hold Gun", Callback = function() if not GetEquippedGun() then return Notify("Equip a gun first!", 3, "alert-triangle") end; local p = Players:FindFirstChild(Config.TheBronx.PlayerUtilities.SelectedPlayer or ""); if p then FireGunAtTarget(p, "Head", 999999) end end })
+	ActionSec:Button({ Name = "Down Player - Hold Gun", Callback = function() if not GetEquippedGun() then return Notify("Equip a gun first!", 3, "alert-triangle") end; local p = Players:FindFirstChild(Config.TheBronx.PlayerUtilities.SelectedPlayer or ""); local hum = p and p.Character and p.Character:FindFirstChildOfClass("Humanoid"); if hum and hum.Health > 0 then FireGunAtTarget(p, "HumanoidRootPart", math.max(1, hum.Health - 5)) end end })
+	ActionSec:Button({ Name = "Bug Player - Hold Gun", Callback = function() if not GetEquippedGun() then return Notify("Equip a gun first!", 3, "alert-triangle") end; local p = Players:FindFirstChild(Config.TheBronx.PlayerUtilities.SelectedPlayer or ""); if p then FireGunAtTarget(p, "Head", 999999); FireGunAtTarget(p, "RightUpperLeg", 0.01) end end })
+	ActionSec:Button({
+		Name = "Bug All Players - Hold Gun",
+		Callback = function()
+			if not GetEquippedGun() then return Notify("Equip a gun first!", 3, "alert-triangle") end
+			task.spawn(LPH_NO_VIRTUALIZE(function()
+				local bugged = 0
+				for _, plr in ipairs(Players:GetPlayers()) do
+					if not _SRT_Active then break end
+					if plr ~= LocalPlayer and plr.Character then
+						local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+						if hum and hum.Health > 0 and not plr.Character:FindFirstChildOfClass("ForceField") and FireGunAtTarget(plr, "RightUpperLeg", 0.01) then bugged += 1 end
+						task.wait(0.12)
+					end
+				end
+				Notify("Bugged " .. tostring(bugged) .. " players!", 3, "check")
+			end))
+		end
+	})
+	ActionSec:Button({
+		Name = "Kill All Players - Hold Gun",
+		Callback = function()
+			if not GetEquippedGun() then return Notify("Equip a gun first!", 3, "alert-triangle") end
+			task.spawn(LPH_NO_VIRTUALIZE(function()
+				local killed = 0
+				for _, plr in ipairs(Players:GetPlayers()) do
+					if not _SRT_Active then break end
+					if plr ~= LocalPlayer and plr.Character then
+						local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+						if hum and hum.Health > 0 and not plr.Character:FindFirstChildOfClass("ForceField") and FireGunAtTarget(plr, "Head", 999999) then killed += 1 end
+						task.wait(0.12)
+					end
+				end
+				Notify("Fired at " .. tostring(killed) .. " players!", 3, "check")
+			end))
+		end
+	})
+end
+
+-- ============================================================================
+-- 6. WEAPONS TAB (Gun Mods, Sliders, Xeno Ammo, Custom Sounds, ServerSide)
+-- ============================================================================
+do
+	local GunSub = WeaponsTab:SubSection({ Name = "Modifications", Default = true })
+	local GunToggles = GunSub:Section({ Name = "Weapon Modifications" })
+	local GunSliders = GunSub:Section({ Name = "Weapon Sliders", Side = "Right" })
+
+	if Game_Name == "The Bronx" and ReplicatedStorage:FindFirstChild("BlacklistedMarketTools") then
+		RequireSupport = type(select(2, pcall(require, ReplicatedStorage.BlacklistedMarketTools))) == "table"
+	end
+
+	if Game_Name == "The Bronx" and RequireSupport then
+		local OldWeaponValues = {}
+		local GetAllTools = LPH_NO_VIRTUALIZE(function(LocalToolsOnly)
+			local Result = {}
+			for _, container in ipairs({ not LocalToolsOnly and Lighting, LocalPlayer.Backpack, LocalPlayer.Character }) do
+				if typeof(container) == "Instance" then for _, item in ipairs(container:GetChildren()) do Result[#Result + 1] = item end end
+			end
+			return Result
+		end)
+		local GetPercentage = LPH_NO_VIRTUALIZE(function(DefaultValue, NewValue) return DefaultValue * (math.max(0, math.min(100, NewValue)) / 100) end)
+		local ModWeapon = LPH_JIT_MAX(function(Weapon)
+			local ModuleScript = Weapon:FindFirstChildOfClass("ModuleScript"); local OldConfig = OldWeaponValues[Weapon.Name]; if not OldConfig then return end
+			local Module = (ModuleScript and ModuleScript.Name == "Setting") and select(2, pcall(require, ModuleScript))
+			if type(Module) ~= "table" then return end
+			if debug and debug.setupvalue and getsenv and Weapon:FindFirstChild("GunScript_Local") then
+				local env = getsenv(Weapon.GunScript_Local)
+				if env and type(env.Reload) == "function" then
+					pcall(function()
+						debug.setupvalue(env.Reload, 3, Config.TheBronx._Modifications.InfiniteClips and 10000 or OldConfig.AmmoPerMag)
+						debug.setupvalue(env.Reload, 1, Config.TheBronx._Modifications.InfiniteAmmo and 10 or OldConfig.AmmoPerMag)
+					end)
+				end
+			end
+			Module.LimitedAmmoEnabled = false
+			if OldConfig.FireRate then Module.FireRate = Config.TheBronx._Modifications.ModifyFireRate and GetPercentage(OldConfig.FireRate, Config.TheBronx._Modifications.FireRateSpeed) or OldConfig.FireRate end
+			if OldConfig.ReloadTime then Module.ReloadTime = Config.TheBronx._Modifications.ModifyReloadSpeed and GetPercentage(OldConfig.ReloadTime, Config.TheBronx._Modifications.ReloadSpeed) or OldConfig.ReloadTime end
+			if Module.SpreadXY and OldConfig.SpreadXY then Module.SpreadXY = Config.TheBronx._Modifications.ModifySpreadValue and GetPercentage(OldConfig.SpreadXY, Config.TheBronx._Modifications.SpreadPercentage) or OldConfig.SpreadXY end
+			if Module.SpreadYX and OldConfig.SpreadYX then Module.SpreadYX = Config.TheBronx._Modifications.ModifySpreadValue and GetPercentage(OldConfig.SpreadYX, Config.TheBronx._Modifications.SpreadPercentage) or OldConfig.SpreadYX end
+			if Module.Spread ~= nil and OldConfig.Spread ~= nil then Module.Spread = Config.TheBronx._Modifications.ModifySpreadValue and GetPercentage(OldConfig.Spread, Config.TheBronx._Modifications.SpreadPercentage) or OldConfig.Spread end
+			if Module.SpreadX ~= nil and OldConfig.SpreadX ~= nil then Module.SpreadX = Config.TheBronx._Modifications.ModifySpreadValue and GetPercentage(OldConfig.SpreadX, Config.TheBronx._Modifications.SpreadPercentage) or OldConfig.SpreadX end
+			if Module.SpreadY ~= nil and OldConfig.SpreadY ~= nil then Module.SpreadY = Config.TheBronx._Modifications.ModifySpreadValue and GetPercentage(OldConfig.SpreadY, Config.TheBronx._Modifications.SpreadPercentage) or OldConfig.SpreadY end
+			if OldConfig.Recoil ~= nil then Module.Recoil = Config.TheBronx._Modifications.ModifyRecoilValue and GetPercentage(OldConfig.Recoil, Config.TheBronx._Modifications.RecoilPercentage) or OldConfig.Recoil end
+			if OldConfig.BaseDamage ~= nil then Module.BaseDamage = Config.TheBronx._Modifications.InfiniteDamage and math.huge or OldConfig.BaseDamage end
+			if OldConfig.Auto ~= nil then Module.Auto = Config.TheBronx._Modifications.Automatic or OldConfig.Auto end
+			if OldConfig.JamChance ~= nil then Module.JamChance = Config.TheBronx._Modifications.DisableJamming and 0 or OldConfig.JamChance end
+			if OldConfig.EquipTime ~= nil then Module.EquipTime = Config.TheBronx._Modifications.ModifyEquipSpeed and GetPercentage(OldConfig.EquipTime, Config.TheBronx._Modifications.EquipSpeed) or OldConfig.EquipTime end
+		end)
+		local ModWeapons = LPH_NO_VIRTUALIZE(function() for _, Weapon in ipairs(GetAllTools(true)) do if Weapon:IsA("Tool") then ModWeapon(Weapon) end end end)
+		local SetValues = LPH_NO_VIRTUALIZE(function()
+			for _, Weapon in ipairs(GetAllTools(false)) do
+				if Weapon:IsA("Tool") and not OldWeaponValues[Weapon.Name] then
+					local ms = Weapon:FindFirstChildOfClass("ModuleScript")
+					if ms and ms.Name == "Setting" then
+						local ok, req = pcall(require, ms)
+						if ok and type(req) == "table" then OldWeaponValues[Weapon.Name] = {}; for k, v in pairs(req) do OldWeaponValues[Weapon.Name][k] = v end end
+					end
+				end
+			end
+		end)
+		TrackConn(LocalPlayer.Backpack.ChildAdded:Connect(LPH_NO_VIRTUALIZE(function(item) if _SRT_Active and item:IsA("Tool") then SetValues(); ModWeapon(item) end end)))
+		if LocalPlayer.Character then TrackConn(LocalPlayer.Character.ChildAdded:Connect(LPH_NO_VIRTUALIZE(function(item) if _SRT_Active and item:IsA("Tool") then SetValues(); ModWeapon(item) end end))) end
+		TrackConn(LocalPlayer.CharacterAdded:Connect(function(char) TrackConn(char.ChildAdded:Connect(LPH_NO_VIRTUALIZE(function(item) if _SRT_Active and item:IsA("Tool") then SetValues(); ModWeapon(item) end end))) end))
+		local mt = getmetatable(Config.TheBronx.Modifications)
+		mt.__index = LPH_NO_VIRTUALIZE(function(_, key) return Config.TheBronx._Modifications[key] end)
+		mt.__newindex = LPH_NO_VIRTUALIZE(function(_, key, val) Config.TheBronx._Modifications[key] = val; ModWeapons() end)
+	end
+
+	do
+		local originalGunColors, wasEnabled = {}, false
+		local function applyRainbowToGun(gun, hue)
+			if not gun or not gun:IsA("Tool") then return end
+			if not originalGunColors[gun] then
+				originalGunColors[gun] = {}
+				for _, part in ipairs(gun:GetDescendants()) do if part:IsA("BasePart") and part.Name ~= "Handle" then originalGunColors[gun][part] = { Color = part.Color, Material = part.Material } end end
+			end
+			for _, part in ipairs(gun:GetDescendants()) do if part:IsA("BasePart") and part.Name ~= "Handle" then part.Color = Color3.fromHSV(hue, 1, 0.7); part.Material = Enum.Material.SmoothPlastic end end
+		end
+		local function restoreAllGuns()
+			for _, parts in pairs(originalGunColors) do for part, data in pairs(parts) do if part and part.Parent then part.Color, part.Material = data.Color, data.Material end end end
+			originalGunColors = {}
+		end
+		TrackConn(RunService.RenderStepped:Connect(function()
+			if not _SRT_Active then return end
+			if not Config.TheBronx._Modifications.RainbowGuns then if wasEnabled then restoreAllGuns(); wasEnabled = false end; return end
+			wasEnabled = true; local hue = (tick() * 1) % 1
+			if LocalPlayer.Character then for _, t in ipairs(LocalPlayer.Character:GetChildren()) do if t:IsA("Tool") then applyRainbowToGun(t, hue) end end end
+			for _, t in ipairs(LocalPlayer.Backpack:GetChildren()) do if t:IsA("Tool") then applyRainbowToGun(t, hue) end end
+		end))
+	end
+
+	local gunFlags = {
+		{ "Infinite Ammo", "INFAMMO_TheBronx", "InfiniteAmmo" },
+		{ "Infinite Clips", "INFCLIPS_TheBronx", "InfiniteClips" },
+		{ "One Tap", "INFDAMAGE_TheBronx", "InfiniteDamage" },
+		{ "Fully Automatic", "AutoGuns_TheBronx", "Automatic" },
+		{ "Rainbow Weapons", "RbGuns_TheBronx", "RainbowGuns" },
+		{ "Modify Fire Rate", "FireRate_TheBronx", "ModifyFireRate" },
+		{ "Modify Reload Speed", "Reloadspd_TheBronx", "ModifyReloadSpeed" },
+		{ "Modify Equip Speed", "EquipSpeed_TheBronx", "ModifyEquipSpeed" },
+		{ "Modify Spread Value", "SpreadVal_TheBronx", "ModifySpreadValue" },
+		{ "Modify Recoil Value", "ModRecoil_TheBronx", "ModifyRecoilValue" },
+		{ "Disable Jamming", "dsbJAM_TheBronx", "DisableJamming" },
+	}
+	for _, g in ipairs(gunFlags) do GunToggles:Toggle({ Name = g[1], Flag = g[2], Default = false, Callback = function(v) Config.TheBronx._Modifications[g[3]] = v end }) end
+
+	GunSliders:Slider({ Name = "Modify Fire Rate", Min = 30, Max = 100, Default = 60, Flag = "FireSpeed_TheBronx", Callback = function(v) Config.TheBronx._Modifications.FireRateSpeed = v end })
+	GunSliders:Slider({ Name = "Modify Spread Value", Min = 0, Max = 100, Default = 50, Flag = "SpreadValue_TheBronx", Callback = function(v) Config.TheBronx._Modifications.SpreadPercentage = v end })
+	GunSliders:Slider({ Name = "Modify Recoil Value", Min = 0, Max = 100, Default = 50, Flag = "RecoillValue_TheBronx", Callback = function(v) Config.TheBronx._Modifications.RecoilPercentage = v end })
+	GunSliders:Slider({ Name = "Modify Reload Speed", Min = 0, Max = 100, Default = 50, Flag = "ReloadSpeedd_TheBronx", Callback = function(v) Config.TheBronx._Modifications.ReloadSpeed = v end })
+	GunSliders:Slider({ Name = "Modify Equip Speed", Min = 0, Max = 100, Default = 50, Flag = "EquipSpeedd_TheBronx", Callback = function(v) Config.TheBronx._Modifications.EquipSpeed = v end })
+
+	local ExtraGunSub = WeaponsTab:SubSection({ Name = "Ammo & Effects" })
+	local XenoSec = ExtraGunSub:Section({ Name = "Xeno / Mobile Ammo" })
+	local SoundSec = ExtraGunSub:Section({ Name = "Custom Weapon Sounds", Side = "Right" })
+
+	XenoSec:Button({
+		Name = "Enable Inf Ammo",
+		Callback = function()
+			if not LocalPlayer.Character then return end
+			for _, v in ipairs(LocalPlayer.Character:GetChildren()) do
+				if v:IsA("Tool") and v:FindFirstChild("GunScript_Server") and v.GunScript_Server:FindFirstChild("ChangeMagAndAmmo") then
+					pcall(function() v.GunScript_Server.ChangeMagAndAmmo:FireServer(99999, 0) end)
+				end
+			end
+			Notify("Inf Ammo Enabled — Drop & Re-Equip Gun", 4, "check")
 		end
 	})
 	XenoSec:Button({
@@ -2132,7 +2265,7 @@ do
 					BulletSize = v.BulletSize, BulletTransparency = v.BulletTransparency, BulletMaterial = v.BulletMaterial,
 					BulletLightEnabled = v.BulletLightEnabled, BulletLightBrightness = v.BulletLightBrightness,
 					BulletLightRange = v.BulletLightRange, BulletLightColor = v.BulletLightColor,
-					BulletParticleEnabled = v.BulletParticleEnabled, BulletParticleColor = v.BulletParticleColor,
+					BulletParticleEnaled = v.BulletParticleEnaled, BulletParticleColor = v.BulletParticleColor,
 					BulletParticleSize = v.BulletParticleSize, BulletParticleRate = v.BulletParticleRate,
 					BulletParticleLifetime = v.BulletParticleLifetime, BulletParticleSpeed = v.BulletParticleSpeed,
 					BulletParticleTexture = v.BulletParticleTexture, BulletTracerEnabled = v.BulletTracerEnabled,
@@ -2150,7 +2283,7 @@ do
 						v.BulletSize = mod_size; v.BulletTransparency = 1; v.BulletMaterial = mod_material
 						v.BulletLightEnabled = mod_light_enabled; v.BulletLightBrightness = mod_light_brightness; v.BulletLightRange = mod_light_range
 						if v.BulletLightColor then v.BulletLightColor = mod_light_color end
-						v.BulletParticleEnabled = mod_particle_enabled
+						v.BulletParticleEnaled = mod_particle_enabled
 						if v.BulletParticleColor then v.BulletParticleColor = mod_particle_color end
 						v.BulletParticleSize = mod_particle_size; v.BulletParticleRate = mod_particle_rate
 						v.BulletParticleLifetime = mod_particle_lifetime; v.BulletParticleSpeed = mod_particle_speed
@@ -2608,7 +2741,7 @@ do
 			if not moneyFolder then pcall(ForceUnifiedTeleport, OldCFrame); continue end
 			for i = 1, 3 do
 				local prompt = moneyFolder:FindFirstChild("StudioPay" .. i) and moneyFolder["StudioPay" .. i]:FindFirstChild("Prompt", true)
-				if prompt and prompt.Enabled and prompt.Parent and prompt.Parent:IsA("BasePart") then pcall(ForceUnifiedTeleport, prompt.Parent.CFrame); task.wait(0.1); if type(fireproximityprompt) == "function" then pcall(fireproximityprompt, prompt) end; task.wait(0.1) end
+				if prompt and prompt.Enabled and prompt.Parent and prompt.Parent:IsA("BasePart") then pcall(ForceUnifiedTeleport, prompt.Parent.CFrame); task.wait(0.1); pcall(fireproximityprompt, prompt); task.wait(0.1) end
 			end
 			pcall(ForceUnifiedTeleport, OldCFrame)
 			if Config.TheBronx.Farms.AFKCheck and SharedSafePosition then
@@ -2660,7 +2793,7 @@ do
 				local wall, prompt = GetFreeWall()
 				if wall and prompt then
 					ForceUnifiedTeleport(wall.CFrame)
-					repeat if type(fireproximityprompt) == "function" then pcall(fireproximityprompt, prompt) end; RunService.Heartbeat:Wait()
+					repeat pcall(fireproximityprompt, prompt); RunService.Heartbeat:Wait()
 					until not _SRT_Active or not char:FindFirstChild("PlyWood") or not prompt.Enabled or not Config.TheBronx.Farms.FarmConstructionJob
 				end
 			end
@@ -2701,7 +2834,7 @@ do
 				end
 			end
 			if Workspace:FindFirstChild("sellgold") and Workspace.sellgold:FindFirstChild("ClickDetector") then
-				ForceUnifiedTeleport(Workspace.sellgold.CFrame); task.wait(0.1); if type(fireclickdetector) == "function" then pcall(fireclickdetector, Workspace.sellgold.ClickDetector) end
+				ForceUnifiedTeleport(Workspace.sellgold.CFrame); task.wait(0.1); pcall(fireclickdetector, Workspace.sellgold.ClickDetector)
 			end
 			pcall(ForceUnifiedTeleport, OldCFrame)
 		end
@@ -2729,7 +2862,7 @@ do
 				if takeMoney then
 					for _, item in ipairs(takeMoney:GetChildren()) do
 						local prompt = item:IsA("BasePart") and item:FindFirstChildWhichIsA("ProximityPrompt", true)
-						if prompt then ForceUnifiedTeleport(item.CFrame); if type(fireproximityprompt) == "function" then pcall(fireproximityprompt, prompt) end; task.wait() end
+						if prompt then ForceUnifiedTeleport(item.CFrame); pcall(fireproximityprompt, prompt); task.wait() end
 					end
 				end
 				task.wait(0.2); pcall(ForceUnifiedTeleport, OldCFrame)
@@ -2748,7 +2881,7 @@ do
 					local prompt = v:FindFirstChild("ProximityPrompt")
 					if prompt and prompt.Enabled then
 						local oldHold = prompt.HoldDuration; prompt.HoldDuration = 0
-						ForceUnifiedTeleport(v.CFrame + Vector3.new(0, 3, 0)); task.wait(0.3); if type(fireproximityprompt) == "function" then pcall(fireproximityprompt, prompt) end; task.wait(0.3)
+						ForceUnifiedTeleport(v.CFrame + Vector3.new(0, 3, 0)); task.wait(0.3); pcall(fireproximityprompt, prompt); task.wait(0.3)
 						prompt.HoldDuration = oldHold
 					end
 				end
@@ -2820,7 +2953,7 @@ do
 					["YelloCamoGloves"] = true, ["YelloShiesty"] = true, ["RedCamoGloves"] = true, ["RawSteak"] = true,
 					["Bandage"] = true, ["FakeCard"] = true, ["Ice-Fruit Bag"] = true, ["Ice-Fruit Cupz"] = true,
 					["FijiWater"] = true, ["FreshWater"] = true, ["Sledge Hammer"] = true, ["Water"] = true,
-					["Phone"] = true, ["Fist"] = true, ["GunPermit"] = true, ["C UziBase1"] = true,
+					["Phone"] = true, ["Fist"] = true, ["Gunpermit"] = true, ["C UziBase1"] = true,
 					["C UziStock2"] = true, ["C UziStock3"] = true, ["C G22Body1"] = true, ["C G22Body2"] = true,
 					["C G26Body1"] = true, ["C G26Body2"] = true, ["C AxeBody1"] = true, ["C AxeBody2"] = true,
 					["C FnBody1"] = true, ["C FnBody2"] = true, ["C RifleBody1"] = true, ["C RifleItems3"] = true,
@@ -2843,7 +2976,7 @@ do
 							local click = item:FindFirstChild("ClickDetector", true)
 							if click and fireclickdetector then
 								click.MaxActivationDistance = math.huge
-								if type(fireclickdetector) == "function" then pcall(fireclickdetector, click) end; task.wait(0.1); if type(fireclickdetector) == "function" then pcall(fireclickdetector, click) end
+								pcall(fireclickdetector, click); task.wait(0.1); pcall(fireclickdetector, click)
 							end
 							task.wait(0.01); ForceUnifiedTeleport(OldCFrame); task.wait(0.25)
 						end
@@ -2872,7 +3005,7 @@ do
 		local function fireCleanPromptSafe(prompt)
 			if prompt and prompt:IsA("ProximityPrompt") then
 				local oldHold = prompt.HoldDuration; prompt.HoldDuration = 0
-				if type(fireproximityprompt) == "function" then pcall(fireproximityprompt, prompt) end; prompt.HoldDuration = oldHold
+				pcall(fireproximityprompt, prompt); prompt.HoldDuration = oldHold
 			end
 		end
 		local function equipCleanToolByName(toolName)
@@ -2956,314 +3089,7 @@ do
 	local MoneySec = MoneySub:Section({ Name = "Dupe & Infinite Money" })
 	local BankSec = MoneySub:Section({ Name = "Banking Options", Side = "Right" })
 
-local function LaunchSRTUtilityUI()
-	local player = LocalPlayer or Players.LocalPlayer
-	if not player then return end
-	local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 10)
-	if not playerGui then return end
-	local existing = playerGui:FindFirstChild("SRT_AutoDupeUI")
-	if existing then existing:Destroy() end
-
-	local uiActive = true
-	getgenv().SwimMethod = false
-	getgenv().StoreDuped = true
-	local autoStartEnabled, autoStartRunId = false, 0
-	local selectedStartItem, startDropdownOpen = nil, false
-	local SELL_CYCLE_DELAY = 0.1
-
-	local THEME = {
-		bg = Color3.fromRGB(12, 12, 14), panel = Color3.fromRGB(22, 15, 16),
-		btn = Color3.fromRGB(28, 18, 20), activeRed = Color3.fromRGB(165, 28, 28),
-		accent = Color3.fromRGB(185, 30, 30), bright = Color3.fromRGB(225, 52, 52),
-		text = Color3.fromRGB(242, 242, 245), muted = Color3.fromRGB(180, 168, 170),
-	}
-	local function styleText(obj)
-		if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then obj.TextStrokeTransparency = 1 end
-	end
-	local function findSafe()
-		local s = GetTargetSafe()
-		if s then return s end
-		local h = Workspace:FindFirstChild("HomeDoorSS") and Workspace.HomeDoorSS:FindFirstChild("HomeDoor")
-		return h and h:FindFirstChild("Safe")
-	end
-
-	local screenGui = TrackInst(Instance.new("ScreenGui"))
-	screenGui.Name = "SRT_AutoDupeUI"; screenGui.ResetOnSpawn = false; screenGui.DisplayOrder = 999; screenGui.Parent = playerGui
-	screenGui.Destroying:Connect(function() uiActive = false; autoStartEnabled = false; autoStartRunId += 1 end)
-
-	local mainFrame = Instance.new("Frame")
-	mainFrame.Size = UDim2.fromOffset(300, 220); mainFrame.Position = UDim2.new(0.5, -150, 0.5, -110)
-	mainFrame.BackgroundColor3 = THEME.bg; mainFrame.BorderSizePixel = 0; mainFrame.Active = true; mainFrame.Parent = screenGui
-	Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
-	local mainStroke = Instance.new("UIStroke", mainFrame); mainStroke.Color = THEME.bright; mainStroke.Thickness = 1.8
-
-	local topBar = Instance.new("Frame")
-	topBar.Size = UDim2.new(1, 0, 0, 38); topBar.BackgroundColor3 = THEME.panel; topBar.BorderSizePixel = 0; topBar.Parent = mainFrame
-	Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
-
-	local titleLabel = Instance.new("TextLabel")
-	titleLabel.Size = UDim2.new(1, -44, 1, 0); titleLabel.Position = UDim2.fromOffset(14, 0); titleLabel.BackgroundTransparency = 1
-	titleLabel.Text = "Auto dupe/sell soda"; titleLabel.TextColor3 = THEME.text; titleLabel.Font = Enum.Font.GothamBold; titleLabel.TextSize = 13
-	titleLabel.TextXAlignment = Enum.TextXAlignment.Left; titleLabel.Parent = topBar; styleText(titleLabel)
-
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Size = UDim2.fromOffset(26, 26); closeBtn.Position = UDim2.new(1, -33, 0.5, -13); closeBtn.BackgroundColor3 = THEME.btn
-	closeBtn.Text = "X"; closeBtn.TextColor3 = THEME.text; closeBtn.Font = Enum.Font.GothamBold; closeBtn.TextSize = 12; closeBtn.Parent = topBar; styleText(closeBtn)
-	Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
-	closeBtn.MouseButton1Click:Connect(function() screenGui.Enabled = false end)
-
-	do
-		local dragging, dragInput, dragStart, startPos
-		topBar.InputBegan:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = true; dragStart = input.Position; startPos = mainFrame.Position
-				input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
-			end
-		end)
-		topBar.InputChanged:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
-		end)
-		TrackConn(UserInputService.InputChanged:Connect(function(input)
-			if not uiActive or not _SRT_Active then dragging = false; return end
-			if input == dragInput and dragging then
-				local delta = input.Position - dragStart
-				mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-			end
-		end))
-	end
-
-	local bodyFrame = Instance.new("Frame")
-	bodyFrame.Size = UDim2.new(1, -24, 1, -50); bodyFrame.Position = UDim2.fromOffset(12, 44); bodyFrame.BackgroundTransparency = 1; bodyFrame.Parent = mainFrame
-
-	local noteLabel = Instance.new("TextLabel")
-	noteLabel.Size = UDim2.new(1, 0, 0, 28); noteLabel.Position = UDim2.fromOffset(0, 0); noteLabel.BackgroundTransparency = 1
-	noteLabel.Text = "Must cook soda and keep the pop"; noteLabel.TextColor3 = THEME.muted; noteLabel.Font = Enum.Font.GothamMedium; noteLabel.TextSize = 11
-	noteLabel.TextXAlignment = Enum.TextXAlignment.Left; noteLabel.Parent = bodyFrame; styleText(noteLabel)
-
-	local startDropdownBtn = Instance.new("TextButton")
-	startDropdownBtn.Size = UDim2.new(1, 0, 0, 36); startDropdownBtn.Position = UDim2.fromOffset(0, 34); startDropdownBtn.BackgroundColor3 = THEME.panel
-	startDropdownBtn.Text = "Select Pop: None v"; startDropdownBtn.TextColor3 = THEME.text; startDropdownBtn.Font = Enum.Font.GothamBold; startDropdownBtn.TextSize = 12
-	startDropdownBtn.TextXAlignment = Enum.TextXAlignment.Left; startDropdownBtn.Parent = bodyFrame; styleText(startDropdownBtn)
-	Instance.new("UICorner", startDropdownBtn).CornerRadius = UDim.new(0, 7)
-
-	local autoStartBtn = Instance.new("TextButton")
-	autoStartBtn.Size = UDim2.new(1, 0, 0, 38); autoStartBtn.Position = UDim2.fromOffset(0, 80); autoStartBtn.BackgroundColor3 = THEME.btn
-	autoStartBtn.Text = "Auto Start: OFF"; autoStartBtn.TextColor3 = THEME.text; autoStartBtn.Font = Enum.Font.GothamBold; autoStartBtn.TextSize = 12; autoStartBtn.Parent = bodyFrame; styleText(autoStartBtn)
-	Instance.new("UICorner", autoStartBtn).CornerRadius = UDim.new(0, 7)
-
-	local statusLabel = Instance.new("TextLabel")
-	statusLabel.Size = UDim2.new(1, 0, 0, 24); statusLabel.Position = UDim2.fromOffset(0, 128); statusLabel.BackgroundTransparency = 1
-	statusLabel.Text = "Status: Ready"; statusLabel.TextColor3 = THEME.muted; statusLabel.Font = Enum.Font.GothamMedium; statusLabel.TextSize = 11
-	statusLabel.TextXAlignment = Enum.TextXAlignment.Left; statusLabel.Parent = bodyFrame; styleText(statusLabel)
-
-	local startDropdownList = Instance.new("ScrollingFrame")
-	startDropdownList.Size = UDim2.new(1, 0, 0, 108); startDropdownList.Position = UDim2.fromOffset(0, 74); startDropdownList.BackgroundColor3 = THEME.bg; startDropdownList.Visible = false; startDropdownList.ZIndex = 25; startDropdownList.Parent = bodyFrame
-	Instance.new("UICorner", startDropdownList).CornerRadius = UDim.new(0, 7)
-	local startListLayout = Instance.new("UIListLayout"); startListLayout.Padding = UDim.new(0, 3); startListLayout.Parent = startDropdownList
-
-	local function getInventoryItems()
-		local seen, items = {}, {}
-		for _, c in ipairs({ player:FindFirstChild("Backpack"), player.Character, player:FindFirstChild("InvData") }) do
-			if c then for _, o in ipairs(c:GetChildren()) do if not seen[o.Name] then seen[o.Name] = true; table.insert(items, o.Name) end end end
-		end
-		table.sort(items); return items
-	end
-
-	local function populate()
-		for _, ch in ipairs(startDropdownList:GetChildren()) do if ch:IsA("TextButton") then ch:Destroy() end end
-		local function addOpt(label, val)
-			local b = Instance.new("TextButton"); b.Size = UDim2.new(1, -4, 0, 26); b.BackgroundColor3 = THEME.btn; b.Text = label; b.TextColor3 = THEME.text; b.Font = Enum.Font.GothamMedium; b.TextSize = 11; b.ZIndex = 26; b.Parent = startDropdownList; styleText(b)
-			b.MouseButton1Click:Connect(function()
-				selectedStartItem = val
-				startDropdownBtn.Text = "Select Pop: " .. tostring(val or "None") .. " v"
-				startDropdownOpen = false; startDropdownList.Visible = false
-			end)
-		end
-		addOpt("None (Clear)", nil)
-		for _, n in ipairs(getInventoryItems()) do addOpt(n, n) end
-		task.defer(function() startDropdownList.CanvasSize = UDim2.fromOffset(0, startListLayout.AbsoluteContentSize.Y + 10) end)
-	end
-
-	startDropdownBtn.MouseButton1Click:Connect(function()
-		startDropdownOpen = not startDropdownOpen
-		if startDropdownOpen then populate() end
-		startDropdownList.Visible = startDropdownOpen
-	end)
-
-	autoStartBtn.MouseButton1Click:Connect(function()
-		autoStartEnabled = not autoStartEnabled
-		autoStartBtn.Text = autoStartEnabled and "Auto Start: ON" or "Auto Start: OFF"
-		autoStartBtn.BackgroundColor3 = autoStartEnabled and THEME.activeRed or THEME.btn
-		if not autoStartEnabled then autoStartRunId += 1; statusLabel.Text = "Status: Stopped"; return end
-		if not selectedStartItem then autoStartEnabled = false; autoStartBtn.Text = "Auto Start: OFF"; statusLabel.Text = "Status: Select pop first"; return end
-		autoStartRunId += 1; local runId = autoStartRunId
-		task.spawn(function()
-			while uiActive and _SRT_Active and autoStartEnabled and autoStartRunId == runId do
-				local safe = findSafe(); local safeCF = safe and GetSafeCFrame(safe)
-				local char = player.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); local hum = char and char:FindFirstChildOfClass("Humanoid")
-				if safe and safeCF and hrp and hum then
-					local orig = hrp.CFrame
-					ForceUnifiedTeleport(safeCF * CFrame.new(0, 2.5, 0)); task.wait(0.35)
-					pcall(function() hum:UnequipTools() end)
-					local bpRem = ReplicatedStorage:FindFirstChild("BackpackRemote")
-					local invRem = ReplicatedStorage:FindFirstChild("Inventory")
-					if bpRem then pcall(function() bpRem:InvokeServer("Store", selectedStartItem) end) end
-					if invRem then pcall(function() invRem:FireServer("Change", selectedStartItem, "Backpack", safe) end) end
-					task.wait(1.2)
-					if bpRem then pcall(function() bpRem:InvokeServer("Grab", selectedStartItem) end) end
-					ForceUnifiedTeleport(orig)
-					statusLabel.Text = "Status: Cycled " .. selectedStartItem
-				end
-				task.wait(SELL_CYCLE_DELAY)
-			end
-			getgenv().SwimMethod = false
-			autoStartEnabled = false; autoStartBtn.Text = "Auto Start: OFF"; autoStartBtn.BackgroundColor3 = THEME.btn
-		end)
-	end)
-end
-
-	
-
-local function SRT_GetSelectedPlayer()
-	local candidates = {}
-	if type(Flags) == "table" then
-		for k, v in pairs(Flags) do
-			if type(k) == "string" and k:lower():find("player") and type(v) == "string" and v ~= "" then
-				table.insert(candidates, v)
-			end
-		end
-		if type(Flags.SelectedPlayer) == "string" and Flags.SelectedPlayer ~= "" then
-			table.insert(candidates, 1, Flags.SelectedPlayer)
-		end
-	end
-	if type(_G.SRT_SelectedPlayer) == "string" and _G.SRT_SelectedPlayer ~= "" then
-		table.insert(candidates, 1, _G.SRT_SelectedPlayer)
-	end
-	local env = (type(getgenv) == "function" and getgenv()) or _G
-	if type(env.SRT_SelectedPlayer) == "string" and env.SRT_SelectedPlayer ~= "" then
-		table.insert(candidates, 1, env.SRT_SelectedPlayer)
-	end
-	for _, name in ipairs(candidates) do
-		local plr = Players:FindFirstChild(name)
-		if plr then return name, plr end
-		for _, p in ipairs(Players:GetPlayers()) do
-			if p.Name:lower():find(name:lower(), 1, true) or p.DisplayName:lower():find(name:lower(), 1, true) then
-				return p.Name, p
-			end
-		end
-	end
-	return nil, nil
-end
-
-local function hasGunInHand()
-	local char = LocalPlayer.Character
-	local tool = char and char:FindFirstChildOfClass("Tool")
-	return tool ~= nil
-end
-
-local function BigGunNotify(kind)
-	if kind == "nogun" then
-		Notify("Equip a gun in your hand first!", 2, "x")
-	elseif kind == "ammo" then
-		Notify("Firing burst...", 2, "info")
-	end
-end
-
-local function checkgun()
-	local char = LocalPlayer.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if char and hum and not char:FindFirstChildOfClass("Tool") then
-		local bp = LocalPlayer:FindFirstChild("Backpack")
-		if bp then
-			for _, t in ipairs(bp:GetChildren()) do
-				if t:IsA("Tool") then
-					pcall(function() hum:EquipTool(t) end)
-					break
-				end
-			end
-		end
-	end
-end
-
-local function KillGunMod(targetPlayer, partName, dmg)
-	if not targetPlayer or not targetPlayer.Character then return end
-	local char = LocalPlayer.Character
-	local tool = char and char:FindFirstChildOfClass("Tool")
-	local targetPart = targetPlayer.Character:FindFirstChild(partName or "HumanoidRootPart") or targetPlayer.Character:FindFirstChild("HumanoidRootPart")
-	if not targetPart then return end
-
-	local remotes = {}
-	for _, d in ipairs(ReplicatedStorage:GetDescendants()) do
-		if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
-			local n = d.Name:lower()
-			if n:find("gun") or n:find("shoot") or n:find("damage") or n:find("hit") or n:find("bullet") or n:find("fire") then
-				table.insert(remotes, d)
-			end
-		end
-	end
-	if tool then
-		for _, d in ipairs(tool:GetDescendants()) do
-			if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
-				table.insert(remotes, d)
-			end
-		end
-	end
-
-	for _, r in ipairs(remotes) do
-		if r:IsA("RemoteEvent") then
-			pcall(function() r:FireServer(targetPart, targetPart.Position, dmg) end)
-			pcall(function() r:FireServer(targetPlayer, partName or "Head", dmg) end)
-			pcall(function() r:FireServer(targetPart.Position, targetPart) end)
-		elseif r:IsA("RemoteFunction") then
-			pcall(function() r:InvokeServer(targetPart, targetPart.Position, dmg) end)
-			pcall(function() r:InvokeServer(targetPlayer, partName or "Head", dmg) end)
-		end
-	end
-end
-
-local function wsSlimeKill(p)
-	if not p or not p.Character then return end
-	local th = p.Character:FindFirstChild("HumanoidRootPart")
-	local myChar = LocalPlayer.Character
-	local hrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
-	if not th or not hrp then return end
-	checkgun()
-	local original = hrp.CFrame
-	pcall(function() hrp.CFrame = th.CFrame end)
-	pcall(function() hrp.Anchored = true end)
-	task.wait(0.07)
-	pcall(function() KillGunMod(p, "Head", math.huge) end)
-	task.wait(0.07)
-	pcall(function() KillGunMod(p, "Head", math.huge) end)
-	task.wait(0.18)
-	pcall(function() KillGunMod(p, "Head", math.huge) end)
-	task.wait(0.1)
-	pcall(function() hrp.Anchored = false end)
-	local h2 = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-	if h2 and original then pcall(function() h2.CFrame = original end) end
-end
-
-local function wsSlimeDown(p)
-	if not p or not p.Character then return end
-	local th = p.Character:FindFirstChild("HumanoidRootPart")
-	local myChar = LocalPlayer.Character
-	local hrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
-	if not th or not hrp then return end
-	checkgun()
-	local original = hrp.CFrame
-	pcall(function() hrp.CFrame = th.CFrame end)
-	pcall(function() hrp.Anchored = true end)
-	task.wait(0.07)
-	pcall(function() KillGunMod(p, "Torso", 55) end)
-	task.wait(0.12)
-	pcall(function() KillGunMod(p, "HumanoidRootPart", 55) end)
-	task.wait(0.1)
-	pcall(function() hrp.Anchored = false end)
-	local h2 = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-	if h2 and original then pcall(function() h2.CFrame = original end) end
-end
-
-local function LaunchSafeDupeUI()
+	local function LaunchSafeDupeUI()
 		local playerGui = LocalPlayer:WaitForChild("PlayerGui")
 
 		if playerGui:FindFirstChild("SRT_AutoDupeUI") then
@@ -3716,12 +3542,54 @@ local function LaunchSafeDupeUI()
 		UnfreezeCharacter(); task.wait(0.5); ForceUnifiedTeleport(orig)
 	end
 	MoneySec:Button({
-		Name = "Auto Dupe and sell soda",
+		Name = "Infinite Money",
 		Callback = function()
-			if _SRT_Active then
-				Notify("Must cook soda and keep the pop.", 5, "info")
-				LaunchSRTUtilityUI()
+			local found, cup = GetFruitCup()
+			if found and cup then SellCupLoop(cup, 1900); return end
+			local char = LocalPlayer.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); if not hrp then return end
+			Notify("You Dont Have A Cup", 3, "alert-triangle")
+			local orig = hrp.CFrame
+			local stove
+			if Workspace:FindFirstChild("CookingPots") then
+				for _, v in ipairs(Workspace.CookingPots:GetChildren()) do
+					if v:IsA("Model") then
+						local p = v:FindFirstChildWhichIsA("ProximityPrompt", true)
+						if p and p.ActionText == "Turn On" and p.Enabled then stove = v; break end
+					end
+				end
 			end
+			for _, item in ipairs({ "FijiWater", "FreshWater", "Ice-Fruit Bag", "Ice-Fruit Cupz" }) do
+				if not LocalPlayer.Backpack:FindFirstChild(item) and ReplicatedStorage:FindFirstChild("ExoticShopRemote") then
+					pcall(function() ReplicatedStorage.ExoticShopRemote:InvokeServer(item) end); task.wait(0.1)
+				end
+			end
+			for _, item in ipairs({ "FijiWater", "FreshWater", "Ice-Fruit Bag", "Ice-Fruit Cupz" }) do
+				if not LocalPlayer.Backpack:FindFirstChild(item) then
+					return Notify("Could not find items! Need ~$5K.", 3, "alert-triangle")
+				end
+			end
+			if stove and stove:FindFirstChild("CookPart") then
+				ForceUnifiedTeleport(stove.CookPart.CFrame); task.wait(1); FreezeCharacter()
+				local sp = stove:FindFirstChildWhichIsA("ProximityPrompt", true); if sp then pcall(fireproximityprompt, sp) end; task.wait(2)
+				for _, item in ipairs({ "FijiWater", "FreshWater", "Ice-Fruit Bag" }) do
+					char.Humanoid:EquipTool(LocalPlayer.Backpack[item]); task.wait(1)
+					if sp then pcall(fireproximityprompt, sp) end; task.wait(3)
+				end
+				repeat task.wait() until not stove.CookPart:FindFirstChild("Steam") or not stove.CookPart.Steam:FindFirstChild("LoadUI") or stove.CookPart.Steam.LoadUI.Enabled == false
+				char.Humanoid:EquipTool(LocalPlayer.Backpack["Ice-Fruit Cupz"]); task.wait(1)
+				if sp then pcall(fireproximityprompt, sp) end; task.wait(3)
+				UnfreezeCharacter()
+			end
+			local okCup, newCup = GetFruitCup()
+			if okCup and newCup then SellCupLoop(newCup, 1000) else ForceUnifiedTeleport(orig) end
+		end
+	})
+	MoneySec:Button({
+		Name = "Infinite Money (Manual)",
+		Callback = function()
+			local found, cup = GetFruitCup()
+			if not found or not cup then return Notify("You Dont Have A Cup", 3, "alert-triangle") end
+			SellCupLoop(cup, 1000); Notify("Sold Cup", 3, "check")
 		end
 	})
 
@@ -3814,34 +3682,123 @@ end
 
 Notify("Loaded. Press RightCTRL to toggle the menu.", 6, "check")
 
-local function SRT_RefreshPlayerDropdown()
-	local names = {}
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= LocalPlayer then
-			table.insert(names, plr.Name)
-		end
-	end
-	table.sort(names)
-	getgenv().SRT_PlayerList = names
-	local dd = getgenv().SRT_PlayerDropdown
-	if dd then
-		if type(dd.Refresh) == "function" then pcall(dd.Refresh, dd, names)
-		elseif type(dd.SetOptions) == "function" then pcall(dd.SetOptions, dd, names)
-		elseif type(dd.Update) == "function" then pcall(dd.Update, dd, names)
-		end
-	end
-	if _G.SRT_SelectedPlayer and not Players:FindFirstChild(_G.SRT_SelectedPlayer) then
-		_G.SRT_SelectedPlayer = nil
-	end
-end
+-- Companion top-right purple circle toggle (does not alter SRT.gg logic above)
+do
+	local Players = game:GetService("Players")
+	local UserInputService = game:GetService("UserInputService")
+	local CoreGui = game:GetService("CoreGui")
 
-TrackConn(Players.PlayerAdded:Connect(function()
-	task.defer(SRT_RefreshPlayerDropdown)
-end))
-TrackConn(Players.PlayerRemoving:Connect(function(plr)
-	if _G.SRT_SelectedPlayer == plr.Name then
-		_G.SRT_SelectedPlayer = nil
+	local lp = Players.LocalPlayer
+	local parentGui = (gethui and gethui()) or CoreGui
+
+	local old = parentGui:FindFirstChild("SRT_PurpleToggle")
+	if old then old:Destroy() end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "SRT_PurpleToggle"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 10000
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = parentGui
+
+	local btn = Instance.new("ImageButton")
+	btn.Name = "ToggleCircle"
+	btn.Size = UDim2.fromOffset(48, 48)
+	btn.Position = UDim2.new(1, -64, 0, 16)
+	btn.BackgroundColor3 = Color3.fromRGB(138, 43, 226)
+	btn.BorderSizePixel = 0
+	btn.Image = "rbxassetid://74643671263769"
+	btn.ScaleType = Enum.ScaleType.Fit
+	btn.Active = true
+	btn.Parent = gui
+
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
+
+	local stroke = Instance.new("UIStroke", btn)
+	stroke.Color = Color3.fromRGB(195, 130, 255)
+	stroke.Thickness = 2
+
+	local pad = Instance.new("UIPadding", btn)
+	pad.PaddingTop = UDim.new(0, 6)
+	pad.PaddingBottom = UDim.new(0, 6)
+	pad.PaddingLeft = UDim.new(0, 6)
+	pad.PaddingRight = UDim.new(0, 6)
+
+	local dragging, dragInput, dragStart, startPos, moved = false, nil, nil, nil, false
+	btn.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			moved = false
+			dragStart = input.Position
+			startPos = btn.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+	btn.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == dragInput then
+			local delta = input.Position - dragStart
+			if delta.Magnitude > 5 then moved = true end
+			btn.Position = UDim2.new(
+				startPos.X.Scale, startPos.X.Offset + delta.X,
+				startPos.Y.Scale, startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+
+	local function findEvenesceRoot()
+		local roots = { parentGui, CoreGui }
+		local pgui = lp and lp:FindFirstChild("PlayerGui")
+		if pgui then table.insert(roots, pgui) end
+
+		for _, root in ipairs(roots) do
+			for _, g in ipairs(root:GetChildren()) do
+				if g ~= gui and (g:IsA("ScreenGui") or g:IsA("Folder")) then
+					local name = g.Name:lower()
+					if name:find("evenesce") or name:find("srt") then
+						return g
+					end
+					for _, d in ipairs(g:GetDescendants()) do
+						if d:IsA("TextLabel") and d.Text:find("SRT.gg") then
+							return g
+						end
+					end
+				end
+			end
+		end
+		return nil
 	end
-	task.defer(SRT_RefreshPlayerDropdown)
-end))
-SRT_RefreshPlayerDropdown()
+
+	local uiOpen = true
+	local function setUIVisible(state)
+		uiOpen = state
+		local root = findEvenesceRoot()
+		if root then
+			if root:IsA("ScreenGui") then
+				root.Enabled = state
+			else
+				for _, child in ipairs(root:GetChildren()) do
+					if child:IsA("GuiObject") then
+						child.Visible = state
+					elseif child:IsA("ScreenGui") then
+						child.Enabled = state
+					end
+				end
+			end
+		end
+		btn.BackgroundColor3 = state and Color3.fromRGB(138, 43, 226) or Color3.fromRGB(85, 30, 145)
+	end
+
+	btn.MouseButton1Click:Connect(function()
+		if moved then return end
+		setUIVisible(not uiOpen)
+	end)
+end
