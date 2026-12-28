@@ -5081,10 +5081,9 @@ do
 		end
 	})
 	MoneySec:Button({
-		Name = "must cook soda and collect and pop",
+		Name = "must cook and collect pop don't sell",
 		Callback = function()
-			Notify("Starting must cook soda and collect and pop in 1s...", 2, "loader")
-			RunAutoDupeSellSoda()
+			-- Display-only note under auto dupe/sell soda; intentionally does nothing on click.
 		end
 	})
 
