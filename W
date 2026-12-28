@@ -3728,8 +3728,8 @@ do
 				
 					local mainFrame = Instance.new("Frame")
 					mainFrame.Name = "MainFrame"
-					mainFrame.Size = UDim2.fromOffset(300, 404)
-					mainFrame.Position = UDim2.new(0.5, -150, 0.5, -202)
+					mainFrame.Size = UDim2.fromOffset(340, 408)
+					mainFrame.Position = UDim2.new(0.5, -170, 0.5, -204)
 					mainFrame.BackgroundColor3 = THEME.bg
 					mainFrame.BorderSizePixel = 0
 					mainFrame.Active = true
@@ -3765,7 +3765,7 @@ do
 					Instance.new("UICorner", accentDot).CornerRadius = UDim.new(1, 0)
 				
 					local titleLabel = Instance.new("TextLabel")
-					titleLabel.Size = UDim2.new(1, -76, 1, 0)
+					titleLabel.Size = UDim2.new(1, -36, 1, 0)
 					titleLabel.Position = UDim2.fromOffset(26, 0)
 					titleLabel.BackgroundTransparency = 1
 					titleLabel.Text = "SRT.gg | Auto Dupe & Auto Take"
@@ -3776,30 +3776,7 @@ do
 					titleLabel.Parent = topBar
 					styleText(titleLabel)
 				
-					local closeBtn = Instance.new("TextButton")
-					closeBtn.Size = UDim2.fromOffset(26, 26)
-					closeBtn.Position = UDim2.new(1, -33, 0.5, -13)
-					closeBtn.BackgroundColor3 = THEME.btn
-					closeBtn.Text = "X"
-					closeBtn.TextColor3 = THEME.text
-					closeBtn.Font = Enum.Font.GothamBold
-					closeBtn.TextSize = 12
-					closeBtn.Parent = topBar
-					styleText(closeBtn)
-					Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
-					local closeStroke = Instance.new("UIStroke", closeBtn)
-					closeStroke.Color = THEME.accent
-					closeStroke.Thickness = 1.2
-				
-					closeBtn.MouseEnter:Connect(function()
-						closeBtn.BackgroundColor3 = THEME.btnHover
-					end)
-					closeBtn.MouseLeave:Connect(function()
-						closeBtn.BackgroundColor3 = THEME.btn
-					end)
-					closeBtn.MouseButton1Click:Connect(function()
-						screenGui.Enabled = false
-					end)
+-- Top-right close button removed per request
 				
 					-- Dragging
 					do
@@ -4000,10 +3977,10 @@ do
 					autoStartBtn.Size = UDim2.new(1, 0, 0, 36)
 					autoStartBtn.Position = UDim2.fromOffset(0, 232)
 					autoStartBtn.BackgroundColor3 = THEME.btn
-					autoStartBtn.Text = "Auto Start: OFF"
+					autoStartBtn.Text = "Auto Start (Cook & Collect): OFF"
 					autoStartBtn.TextColor3 = THEME.text
 					autoStartBtn.Font = Enum.Font.GothamBold
-					autoStartBtn.TextSize = 12
+					autoStartBtn.TextSize = 11
 					autoStartBtn.Parent = bodyFrame
 					styleText(autoStartBtn)
 					Instance.new("UICorner", autoStartBtn).CornerRadius = UDim.new(0, 7)
@@ -4160,11 +4137,11 @@ do
 				
 					local function updateAutoStartVisual()
 						if autoStartEnabled then
-							autoStartBtn.Text = "Auto Start: ON"
+							autoStartBtn.Text = "Auto Start (Cook & Collect): ON"
 							autoStartBtn.BackgroundColor3 = THEME.activeRed
 							autoStartStroke.Color = THEME.bright
 						else
-							autoStartBtn.Text = "Auto Start: OFF"
+							autoStartBtn.Text = "Auto Start (Cook & Collect): OFF"
 							autoStartBtn.BackgroundColor3 = THEME.btn
 							autoStartStroke.Color = THEME.accent
 						end
@@ -5074,9 +5051,9 @@ do
 		end
 	})
 	MoneySec:Button({
-		Name = "Auto dupe/sell soda — must cook soda\nand collect but don't sell",
+		Name = "Auto Dupe/Sell Soda (Cook & Collect Only)",
 		Callback = function()
-			Notify("Starting auto dupe/sell soda in 1s...", 2, "loader")
+			Notify("Auto dupe/sell soda: cook soda and collect, don't sell.", 3, "loader")
 			RunAutoDupeSellSoda()
 		end
 	})
