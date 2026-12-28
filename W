@@ -1260,6 +1260,54 @@ do
 	})
 	EmoteSec:Button({ Name = "Stop Twerk", Callback = function() task.spawn(stopTwerk) end })
 
+	local OutfitSub = MainTab:SubSection({ Name = "Clothing", OneColumn = true })
+	local OutfitSec = OutfitSub:Section({ Name = "Clothing Presets" })
+	do
+		local remote = ReplicatedStorage:FindFirstChild("ClothShopRemote")
+		local clothingList = ReplicatedStorage:FindFirstChild("ClothingList")
+		local woody = ReplicatedStorage:FindFirstChild("WoodyHats")
+		local function collectItems(folder)
+			local items = {}
+			if folder then for _, item in ipairs(folder:GetChildren()) do table.insert(items, item.Name) end end
+			return items
+		end
+		local categories = {
+			Shirts = clothingList and collectItems(clothingList:FindFirstChild("Shirts")) or {},
+			Pants = clothingList and collectItems(clothingList:FindFirstChild("Pants")) or {},
+			Hats = woody and collectItems(woody:FindFirstChild("Hats")) or {},
+			Glasses = woody and collectItems(woody:FindFirstChild("Glasses")) or {},
+			Masks = woody and collectItems(woody:FindFirstChild("Masks")) or {},
+			Shiestys = woody and collectItems(woody:FindFirstChild("Shiestys")) or {}
+		}
+		local function randomFrom(tbl) return (tbl and #tbl > 0) and tbl[math.random(1, #tbl)] or nil end
+		local outfit_loop = false
+		OutfitSec:Toggle({
+			Name = "Outfit Hacks",
+			Default = false,
+			Callback = function(val)
+				outfit_loop = val
+				if val then
+					task.spawn(function()
+						while _SRT_Active and outfit_loop do
+							if remote then
+								pcall(function()
+									remote:FireServer("Reset Data")
+									for category, itemList in pairs(categories) do
+										local chosen = randomFrom(itemList)
+										if chosen then remote:FireServer("Buy", category, chosen); remote:FireServer("Wear", category, chosen) end
+									end
+								end)
+							end
+							task.wait(1)
+						end
+					end)
+					Notify("Outfit Hacks Enabled!", 5, "check")
+				else
+					Notify("Outfit Hacks Disabled!", 5, "x")
+				end
+			end
+		})
+	end
 end
 
 -- ============================================================================
@@ -1804,6 +1852,34 @@ do
 	local PlrSub = PlayersTab:SubSection({ Name = "Targeting", Default = true })
 	local SelectSec = PlrSub:Section({ Name = "Select Player" })
 	local ActionSec = PlrSub:Section({ Name = "Player Actions", Side = "Right" })
+
+	ActionSec:Button({
+		Name = "Kill Player",
+		Callback = function()
+			local SelectedPlayer = _G.SRT_SelectedPlayer or (Flags and Flags.SelectedPlayer)
+			if not SelectedPlayer then Notify("Select a player first!", 2, "x"); return end
+			local p = Players:FindFirstChild(SelectedPlayer)
+			if not p or not p.Character then Notify("Player not found!", 2, "x"); return end
+			if not hasGunInHand() then BigGunNotify("nogun"); return end
+			BigGunNotify("ammo")
+			task.spawn(function() wsSlimeKill(p) end)
+			Notify("Killed " .. SelectedPlayer, 2, "check")
+		end
+	})
+
+	ActionSec:Button({
+		Name = "Down Player",
+		Callback = function()
+			local SelectedPlayer = _G.SRT_SelectedPlayer or (Flags and Flags.SelectedPlayer)
+			if not SelectedPlayer then Notify("Select a player first!", 2, "x"); return end
+			local p = Players:FindFirstChild(SelectedPlayer)
+			if not p or not p.Character then Notify("Player not found!", 2, "x"); return end
+			if not hasGunInHand() then BigGunNotify("nogun"); return end
+			BigGunNotify("ammo")
+			task.spawn(function() wsSlimeDown(p) end)
+			Notify("Downed " .. SelectedPlayer, 2, "check")
+		end
+	})
 
 	local function getPlayerNames()
 		local items = {}
@@ -3025,20 +3101,9 @@ do
 		})
 	end
 
-	MoneySec:Button({
-		Name = "Auto Dupe and sell soda",
-		Callback = function()
-			if _SRT_Active then
-				Notify("Must cook soda and keep the pop.", 5, "info")
-				LaunchSRTUtilityUI()
-			end
-		end
-	})
-
 	local MoneySub = MiscTab:SubSection({ Name = "Economy & Troll" })
 	local MoneySec = MoneySub:Section({ Name = "Dupe & Infinite Money" })
 	local BankSec = MoneySub:Section({ Name = "Banking Options", Side = "Right" })
-
 
 local function LaunchSRTUtilityUI()
 	local player = LocalPlayer or Players.LocalPlayer
@@ -3051,24 +3116,19 @@ local function LaunchSRTUtilityUI()
 	local uiActive = true
 	getgenv().SwimMethod = false
 	getgenv().StoreDuped = true
-	local dupeCooldown, autoDupeEnabled, autoDupeRunId = false, false, 0
-	local selectedItem, lockedItem, explicitlyCleared, autoTakeEnabled, autoTakeRunId, dropdownOpen = nil, nil, false, false, 0, false
-	local TURN_IN_CFRAME = CFrame.new(-1451, 254, -3423)
-	local SAFE_KEEP_COUNT, SAFE_FINAL_KEEP_COUNT = 2, 1
-	local SELL_CYCLE_DELAY, WITHDRAW_POLL_DELAY = 0.1, 0.1
-	local selectedStartItem, startDropdownOpen, autoStartEnabled, autoStartRunId, safeFullTriggered = nil, false, false, 0, false
+	local autoStartEnabled, autoStartRunId = false, 0
+	local selectedStartItem, startDropdownOpen = nil, false
+	local SELL_CYCLE_DELAY = 0.1
 
 	local THEME = {
 		bg = Color3.fromRGB(12, 12, 14), panel = Color3.fromRGB(22, 15, 16),
-		btn = Color3.fromRGB(28, 18, 20), btnHover = Color3.fromRGB(40, 22, 25),
-		activeRed = Color3.fromRGB(165, 28, 28), accent = Color3.fromRGB(185, 30, 30),
-		bright = Color3.fromRGB(225, 52, 52), text = Color3.fromRGB(242, 242, 245),
-		muted = Color3.fromRGB(180, 168, 170),
+		btn = Color3.fromRGB(28, 18, 20), activeRed = Color3.fromRGB(165, 28, 28),
+		accent = Color3.fromRGB(185, 30, 30), bright = Color3.fromRGB(225, 52, 52),
+		text = Color3.fromRGB(242, 242, 245), muted = Color3.fromRGB(180, 168, 170),
 	}
 	local function styleText(obj)
 		if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then obj.TextStrokeTransparency = 1 end
 	end
-	local function normalizeItemName(name) return tostring(name or ""):lower():match("^%s*(.-)%s*$") end
 	local function findSafe()
 		local s = GetTargetSafe()
 		if s then return s end
@@ -3076,32 +3136,12 @@ local function LaunchSRTUtilityUI()
 		return h and h:FindFirstChild("Safe")
 	end
 
-	getgenv().ResetAutoDupeState = function()
-		autoDupeRunId += 1; autoTakeRunId += 1; autoStartRunId += 1
-		dupeCooldown = false; autoDupeEnabled = false; autoTakeEnabled = false; autoStartEnabled = false; safeFullTriggered = false
-		getgenv().SwimMethod = false
-		local char = player.Character
-		local hrp = char and char:FindFirstChild("HumanoidRootPart")
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if hrp then hrp.Anchored = false end
-		if hum then hum.PlatformStand = false; hum:ChangeState(Enum.HumanoidStateType.GettingUp) end
-	end
-
-	task.spawn(function()
-		while uiActive and _SRT_Active and task.wait() do
-			if getgenv().SwimMethod then
-				local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-				if hum and hum.Health > 0 then hum:ChangeState(Enum.HumanoidStateType.FallingDown) end
-			end
-		end
-	end)
-
 	local screenGui = TrackInst(Instance.new("ScreenGui"))
 	screenGui.Name = "SRT_AutoDupeUI"; screenGui.ResetOnSpawn = false; screenGui.DisplayOrder = 999; screenGui.Parent = playerGui
-	screenGui.Destroying:Connect(function() uiActive = false; pcall(getgenv().ResetAutoDupeState) end)
+	screenGui.Destroying:Connect(function() uiActive = false; autoStartEnabled = false; autoStartRunId += 1 end)
 
 	local mainFrame = Instance.new("Frame")
-	mainFrame.Size = UDim2.fromOffset(300, 404); mainFrame.Position = UDim2.new(0.5, -150, 0.5, -202)
+	mainFrame.Size = UDim2.fromOffset(300, 220); mainFrame.Position = UDim2.new(0.5, -150, 0.5, -110)
 	mainFrame.BackgroundColor3 = THEME.bg; mainFrame.BorderSizePixel = 0; mainFrame.Active = true; mainFrame.Parent = screenGui
 	Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
 	local mainStroke = Instance.new("UIStroke", mainFrame); mainStroke.Color = THEME.bright; mainStroke.Thickness = 1.8
@@ -3112,7 +3152,7 @@ local function LaunchSRTUtilityUI()
 
 	local titleLabel = Instance.new("TextLabel")
 	titleLabel.Size = UDim2.new(1, -44, 1, 0); titleLabel.Position = UDim2.fromOffset(14, 0); titleLabel.BackgroundTransparency = 1
-	titleLabel.Text = "SRT.gg | Auto Dupe & Sell Soda"; titleLabel.TextColor3 = THEME.text; titleLabel.Font = Enum.Font.GothamBold; titleLabel.TextSize = 13
+	titleLabel.Text = "Auto dupe/sell soda"; titleLabel.TextColor3 = THEME.text; titleLabel.Font = Enum.Font.GothamBold; titleLabel.TextSize = 13
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left; titleLabel.Parent = topBar; styleText(titleLabel)
 
 	local closeBtn = Instance.new("TextButton")
@@ -3144,51 +3184,31 @@ local function LaunchSRTUtilityUI()
 	local bodyFrame = Instance.new("Frame")
 	bodyFrame.Size = UDim2.new(1, -24, 1, -50); bodyFrame.Position = UDim2.fromOffset(12, 44); bodyFrame.BackgroundTransparency = 1; bodyFrame.Parent = mainFrame
 
-	local statusLabel = Instance.new("TextLabel")
-	statusLabel.Size = UDim2.new(1, -16, 0, 30); statusLabel.Position = UDim2.new(0, 8, 1, -30); statusLabel.BackgroundTransparency = 1
-	statusLabel.Text = "Status: Select pop & turn on Auto Start"; statusLabel.TextColor3 = THEME.muted; statusLabel.Font = Enum.Font.GothamMedium; statusLabel.TextSize = 11
-	statusLabel.TextXAlignment = Enum.TextXAlignment.Left; statusLabel.Parent = bodyFrame; styleText(statusLabel)
-	local function setStatus(msg) statusLabel.Text = "Status: " .. tostring(msg) end
-
-	local autoDupeBtn = Instance.new("TextButton")
-	autoDupeBtn.Size = UDim2.new(1, 0, 0, 36); autoDupeBtn.Position = UDim2.fromOffset(0, 0); autoDupeBtn.BackgroundColor3 = THEME.btn
-	autoDupeBtn.Text = "Auto Safe Dupe: OFF"; autoDupeBtn.TextColor3 = THEME.text; autoDupeBtn.Font = Enum.Font.GothamBold; autoDupeBtn.TextSize = 12; autoDupeBtn.Parent = bodyFrame; styleText(autoDupeBtn)
-	Instance.new("UICorner", autoDupeBtn).CornerRadius = UDim.new(0, 7)
-
-	local autoCountBox = Instance.new("TextBox")
-	autoCountBox.Size = UDim2.new(1, 0, 0, 30); autoCountBox.Position = UDim2.fromOffset(0, 42); autoCountBox.BackgroundColor3 = THEME.panel
-	autoCountBox.PlaceholderText = "Blank = Infinite | Number = Count"; autoCountBox.Text = ""; autoCountBox.TextColor3 = THEME.text; autoCountBox.Font = Enum.Font.GothamBold; autoCountBox.TextSize = 12; autoCountBox.Parent = bodyFrame; styleText(autoCountBox)
-	Instance.new("UICorner", autoCountBox).CornerRadius = UDim.new(0, 7)
-
-	local dropdownBtn = Instance.new("TextButton")
-	dropdownBtn.Size = UDim2.new(1, 0, 0, 34); dropdownBtn.Position = UDim2.fromOffset(0, 92); dropdownBtn.BackgroundColor3 = THEME.panel
-	dropdownBtn.Text = "Select Item: None v"; dropdownBtn.TextColor3 = THEME.text; dropdownBtn.Font = Enum.Font.GothamBold; dropdownBtn.TextSize = 12; dropdownBtn.TextXAlignment = Enum.TextXAlignment.Left; dropdownBtn.Parent = bodyFrame; styleText(dropdownBtn)
-	Instance.new("UICorner", dropdownBtn).CornerRadius = UDim.new(0, 7)
-
-	local autoTakeToggleBtn = Instance.new("TextButton")
-	autoTakeToggleBtn.Size = UDim2.new(1, 0, 0, 36); autoTakeToggleBtn.Position = UDim2.fromOffset(0, 134); autoTakeToggleBtn.BackgroundColor3 = THEME.btn
-	autoTakeToggleBtn.Text = "Auto Take Selected Item: OFF"; autoTakeToggleBtn.TextColor3 = THEME.text; autoTakeToggleBtn.Font = Enum.Font.GothamBold; autoTakeToggleBtn.TextSize = 12; autoTakeToggleBtn.Parent = bodyFrame; styleText(autoTakeToggleBtn)
-	Instance.new("UICorner", autoTakeToggleBtn).CornerRadius = UDim.new(0, 7)
+	local noteLabel = Instance.new("TextLabel")
+	noteLabel.Size = UDim2.new(1, 0, 0, 28); noteLabel.Position = UDim2.fromOffset(0, 0); noteLabel.BackgroundTransparency = 1
+	noteLabel.Text = "Must cook soda and keep the pop"; noteLabel.TextColor3 = THEME.muted; noteLabel.Font = Enum.Font.GothamMedium; noteLabel.TextSize = 11
+	noteLabel.TextXAlignment = Enum.TextXAlignment.Left; noteLabel.Parent = bodyFrame; styleText(noteLabel)
 
 	local startDropdownBtn = Instance.new("TextButton")
-	startDropdownBtn.Size = UDim2.new(1, 0, 0, 34); startDropdownBtn.Position = UDim2.fromOffset(0, 190); startDropdownBtn.BackgroundColor3 = THEME.panel
-	startDropdownBtn.Text = "Select Pop: None v"; startDropdownBtn.TextColor3 = THEME.text; startDropdownBtn.Font = Enum.Font.GothamBold; startDropdownBtn.TextSize = 12; startDropdownBtn.TextXAlignment = Enum.TextXAlignment.Left; startDropdownBtn.Parent = bodyFrame; styleText(startDropdownBtn)
+	startDropdownBtn.Size = UDim2.new(1, 0, 0, 36); startDropdownBtn.Position = UDim2.fromOffset(0, 34); startDropdownBtn.BackgroundColor3 = THEME.panel
+	startDropdownBtn.Text = "Select Pop: None v"; startDropdownBtn.TextColor3 = THEME.text; startDropdownBtn.Font = Enum.Font.GothamBold; startDropdownBtn.TextSize = 12
+	startDropdownBtn.TextXAlignment = Enum.TextXAlignment.Left; startDropdownBtn.Parent = bodyFrame; styleText(startDropdownBtn)
 	Instance.new("UICorner", startDropdownBtn).CornerRadius = UDim.new(0, 7)
 
 	local autoStartBtn = Instance.new("TextButton")
-	autoStartBtn.Size = UDim2.new(1, 0, 0, 36); autoStartBtn.Position = UDim2.fromOffset(0, 232); autoStartBtn.BackgroundColor3 = THEME.btn
+	autoStartBtn.Size = UDim2.new(1, 0, 0, 38); autoStartBtn.Position = UDim2.fromOffset(0, 80); autoStartBtn.BackgroundColor3 = THEME.btn
 	autoStartBtn.Text = "Auto Start: OFF"; autoStartBtn.TextColor3 = THEME.text; autoStartBtn.Font = Enum.Font.GothamBold; autoStartBtn.TextSize = 12; autoStartBtn.Parent = bodyFrame; styleText(autoStartBtn)
 	Instance.new("UICorner", autoStartBtn).CornerRadius = UDim.new(0, 7)
 
-	local function buildList(posY, zIdx)
-		local sf = Instance.new("ScrollingFrame")
-		sf.Size = UDim2.new(1, 0, 0, 108); sf.Position = UDim2.fromOffset(0, posY); sf.BackgroundColor3 = THEME.bg; sf.Visible = false; sf.ZIndex = zIdx; sf.Parent = bodyFrame
-		Instance.new("UICorner", sf).CornerRadius = UDim.new(0, 7)
-		local lay = Instance.new("UIListLayout"); lay.Padding = UDim.new(0, 3); lay.Parent = sf
-		return sf, lay
-	end
-	local dropdownList, listLayout = buildList(128, 20)
-	local startDropdownList, startListLayout = buildList(226, 25)
+	local statusLabel = Instance.new("TextLabel")
+	statusLabel.Size = UDim2.new(1, 0, 0, 24); statusLabel.Position = UDim2.fromOffset(0, 128); statusLabel.BackgroundTransparency = 1
+	statusLabel.Text = "Status: Ready"; statusLabel.TextColor3 = THEME.muted; statusLabel.Font = Enum.Font.GothamMedium; statusLabel.TextSize = 11
+	statusLabel.TextXAlignment = Enum.TextXAlignment.Left; statusLabel.Parent = bodyFrame; styleText(statusLabel)
+
+	local startDropdownList = Instance.new("ScrollingFrame")
+	startDropdownList.Size = UDim2.new(1, 0, 0, 108); startDropdownList.Position = UDim2.fromOffset(0, 74); startDropdownList.BackgroundColor3 = THEME.bg; startDropdownList.Visible = false; startDropdownList.ZIndex = 25; startDropdownList.Parent = bodyFrame
+	Instance.new("UICorner", startDropdownList).CornerRadius = UDim.new(0, 7)
+	local startListLayout = Instance.new("UIListLayout"); startListLayout.Padding = UDim.new(0, 3); startListLayout.Parent = startDropdownList
 
 	local function getInventoryItems()
 		local seen, items = {}, {}
@@ -3198,43 +3218,33 @@ local function LaunchSRTUtilityUI()
 		table.sort(items); return items
 	end
 
-	local function populate(sf, lay, isStart)
-		for _, ch in ipairs(sf:GetChildren()) do if ch:IsA("TextButton") then ch:Destroy() end end
-		local items = getInventoryItems()
+	local function populate()
+		for _, ch in ipairs(startDropdownList:GetChildren()) do if ch:IsA("TextButton") then ch:Destroy() end end
 		local function addOpt(label, val)
-			local b = Instance.new("TextButton"); b.Size = UDim2.new(1, -4, 0, 26); b.BackgroundColor3 = THEME.btn; b.Text = label; b.TextColor3 = THEME.text; b.Font = Enum.Font.GothamMedium; b.TextSize = 11; b.ZIndex = sf.ZIndex + 1; b.Parent = sf; styleText(b)
+			local b = Instance.new("TextButton"); b.Size = UDim2.new(1, -4, 0, 26); b.BackgroundColor3 = THEME.btn; b.Text = label; b.TextColor3 = THEME.text; b.Font = Enum.Font.GothamMedium; b.TextSize = 11; b.ZIndex = 26; b.Parent = startDropdownList; styleText(b)
 			b.MouseButton1Click:Connect(function()
-				if isStart then
-					selectedStartItem = val
-					startDropdownBtn.Text = "Select Pop: " .. tostring(val or "None") .. " v"
-					startDropdownOpen = false; sf.Visible = false
-				else
-					selectedItem = val; explicitlyCleared = (val == nil)
-					dropdownBtn.Text = "Select Item: " .. tostring(val or "None") .. " v"
-					dropdownOpen = false; sf.Visible = false
-				end
+				selectedStartItem = val
+				startDropdownBtn.Text = "Select Pop: " .. tostring(val or "None") .. " v"
+				startDropdownOpen = false; startDropdownList.Visible = false
 			end)
 		end
 		addOpt("None (Clear)", nil)
-		for _, n in ipairs(items) do addOpt(n, n) end
-		task.defer(function() sf.CanvasSize = UDim2.fromOffset(0, lay.AbsoluteContentSize.Y + 10) end)
+		for _, n in ipairs(getInventoryItems()) do addOpt(n, n) end
+		task.defer(function() startDropdownList.CanvasSize = UDim2.fromOffset(0, startListLayout.AbsoluteContentSize.Y + 10) end)
 	end
 
-	dropdownBtn.MouseButton1Click:Connect(function()
-		startDropdownOpen = false; startDropdownList.Visible = false
-		dropdownOpen = not dropdownOpen; if dropdownOpen then populate(dropdownList, listLayout, false) end; dropdownList.Visible = dropdownOpen
-	end)
 	startDropdownBtn.MouseButton1Click:Connect(function()
-		dropdownOpen = false; dropdownList.Visible = false
-		startDropdownOpen = not startDropdownOpen; if startDropdownOpen then populate(startDropdownList, startListLayout, true) end; startDropdownList.Visible = startDropdownOpen
+		startDropdownOpen = not startDropdownOpen
+		if startDropdownOpen then populate() end
+		startDropdownList.Visible = startDropdownOpen
 	end)
 
 	autoStartBtn.MouseButton1Click:Connect(function()
 		autoStartEnabled = not autoStartEnabled
 		autoStartBtn.Text = autoStartEnabled and "Auto Start: ON" or "Auto Start: OFF"
 		autoStartBtn.BackgroundColor3 = autoStartEnabled and THEME.activeRed or THEME.btn
-		if not autoStartEnabled then autoStartRunId += 1; setStatus("Auto Start stopped"); return end
-		if not selectedStartItem then autoStartEnabled = false; autoStartBtn.Text = "Auto Start: OFF"; setStatus("Select pop first"); return end
+		if not autoStartEnabled then autoStartRunId += 1; statusLabel.Text = "Status: Stopped"; return end
+		if not selectedStartItem then autoStartEnabled = false; autoStartBtn.Text = "Auto Start: OFF"; statusLabel.Text = "Status: Select pop first"; return end
 		autoStartRunId += 1; local runId = autoStartRunId
 		task.spawn(function()
 			while uiActive and _SRT_Active and autoStartEnabled and autoStartRunId == runId do
@@ -3251,7 +3261,7 @@ local function LaunchSRTUtilityUI()
 					task.wait(1.2)
 					if bpRem then pcall(function() bpRem:InvokeServer("Grab", selectedStartItem) end) end
 					ForceUnifiedTeleport(orig)
-					setStatus("Cycled " .. selectedStartItem)
+					statusLabel.Text = "Status: Cycled " .. selectedStartItem
 				end
 				task.wait(SELL_CYCLE_DELAY)
 			end
@@ -3261,8 +3271,116 @@ local function LaunchSRTUtilityUI()
 	end)
 end
 
-	local function LaunchSafeDupeUI()
-		if true then return end
+	
+local function hasGunInHand()
+	local char = LocalPlayer.Character
+	local tool = char and char:FindFirstChildOfClass("Tool")
+	return tool ~= nil
+end
+
+local function BigGunNotify(kind)
+	if kind == "nogun" then
+		Notify("Equip a gun in your hand first!", 2, "x")
+	elseif kind == "ammo" then
+		Notify("Firing burst...", 2, "info")
+	end
+end
+
+local function checkgun()
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if char and hum and not char:FindFirstChildOfClass("Tool") then
+		local bp = LocalPlayer:FindFirstChild("Backpack")
+		if bp then
+			for _, t in ipairs(bp:GetChildren()) do
+				if t:IsA("Tool") then
+					pcall(function() hum:EquipTool(t) end)
+					break
+				end
+			end
+		end
+	end
+end
+
+local function KillGunMod(targetPlayer, partName, dmg)
+	if not targetPlayer or not targetPlayer.Character then return end
+	local char = LocalPlayer.Character
+	local tool = char and char:FindFirstChildOfClass("Tool")
+	local targetPart = targetPlayer.Character:FindFirstChild(partName or "HumanoidRootPart") or targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+	if not targetPart then return end
+
+	local remotes = {}
+	for _, d in ipairs(ReplicatedStorage:GetDescendants()) do
+		if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+			local n = d.Name:lower()
+			if n:find("gun") or n:find("shoot") or n:find("damage") or n:find("hit") or n:find("bullet") or n:find("fire") then
+				table.insert(remotes, d)
+			end
+		end
+	end
+	if tool then
+		for _, d in ipairs(tool:GetDescendants()) do
+			if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+				table.insert(remotes, d)
+			end
+		end
+	end
+
+	for _, r in ipairs(remotes) do
+		if r:IsA("RemoteEvent") then
+			pcall(function() r:FireServer(targetPart, targetPart.Position, dmg) end)
+			pcall(function() r:FireServer(targetPlayer, partName or "Head", dmg) end)
+			pcall(function() r:FireServer(targetPart.Position, targetPart) end)
+		elseif r:IsA("RemoteFunction") then
+			pcall(function() r:InvokeServer(targetPart, targetPart.Position, dmg) end)
+			pcall(function() r:InvokeServer(targetPlayer, partName or "Head", dmg) end)
+		end
+	end
+end
+
+local function wsSlimeKill(p)
+	if not p or not p.Character then return end
+	local th = p.Character:FindFirstChild("HumanoidRootPart")
+	local myChar = LocalPlayer.Character
+	local hrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not th or not hrp then return end
+	checkgun()
+	local original = hrp.CFrame
+	pcall(function() hrp.CFrame = th.CFrame end)
+	pcall(function() hrp.Anchored = true end)
+	task.wait(0.07)
+	pcall(function() KillGunMod(p, "Head", math.huge) end)
+	task.wait(0.07)
+	pcall(function() KillGunMod(p, "Head", math.huge) end)
+	task.wait(0.18)
+	pcall(function() KillGunMod(p, "Head", math.huge) end)
+	task.wait(0.1)
+	pcall(function() hrp.Anchored = false end)
+	local h2 = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+	if h2 and original then pcall(function() h2.CFrame = original end) end
+end
+
+local function wsSlimeDown(p)
+	if not p or not p.Character then return end
+	local th = p.Character:FindFirstChild("HumanoidRootPart")
+	local myChar = LocalPlayer.Character
+	local hrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not th or not hrp then return end
+	checkgun()
+	local original = hrp.CFrame
+	pcall(function() hrp.CFrame = th.CFrame end)
+	pcall(function() hrp.Anchored = true end)
+	task.wait(0.07)
+	pcall(function() KillGunMod(p, "Torso", 55) end)
+	task.wait(0.12)
+	pcall(function() KillGunMod(p, "HumanoidRootPart", 55) end)
+	task.wait(0.1)
+	pcall(function() hrp.Anchored = false end)
+	local h2 = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+	if h2 and original then pcall(function() h2.CFrame = original end) end
+end
+
+local function LaunchSafeDupeUI()
 		local playerGui = LocalPlayer:WaitForChild("PlayerGui")
 
 		if playerGui:FindFirstChild("SRT_AutoDupeUI") then
@@ -3676,7 +3794,14 @@ end
 		end)
 	end
 
-
+	MoneySec:Button({
+		Name = "Auto Dupe Menu",
+		Callback = function()
+			if _SRT_Active then
+				LaunchSafeDupeUI()
+			end
+		end
+	})
 
 	local function FreezeCharacter()
 		local char = LocalPlayer.Character; if not char then return end
@@ -3707,6 +3832,15 @@ end
 		for _ = 1, (count or 1000) do task.spawn(function() pcall(fireproximityprompt, sellPart.ProximityPrompt) end) end
 		UnfreezeCharacter(); task.wait(0.5); ForceUnifiedTeleport(orig)
 	end
+	MoneySec:Button({
+		Name = "Auto Dupe and sell soda",
+		Callback = function()
+			if _SRT_Active then
+				Notify("Must cook soda and keep the pop.", 5, "info")
+				LaunchSRTUtilityUI()
+			end
+		end
+	})
 
 	local autoDropEnabled = false
 	task.spawn(function()
