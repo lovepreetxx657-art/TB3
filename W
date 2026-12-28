@@ -2050,14 +2050,13 @@ do
 	ActionSec:Toggle({ Name = "Bug/Kill Player - Vehicle", Flag = "BugP_TheBronx", Default = false, Callback = function(s) Config.TheBronx.PlayerUtilities.BugPlayer = s end })
 	ActionSec:Toggle({ Name = "Auto Kill - Hold Gun", Flag = "AutoKillP_TheBronx", Default = false, Callback = function(s) Config.TheBronx.PlayerUtilities.AutoKill = s end })
 	ActionSec:Button({ Name = "Kill Player - Hold Gun", Callback = function()
-			local SelectedPlayer = _G.SRT_SelectedPlayer or (Flags and Flags.SelectedPlayer)
-			if not SelectedPlayer then Notify("Select a player first!", 2, "x"); return end
-			local p = Players:FindFirstChild(SelectedPlayer)
-			if not p or not p.Character then Notify("Player not found!", 2, "x"); return end
+			local selName, p = SRT_GetSelectedPlayer()
+			if not p or not p.Character then Notify("Select a player first!", 2, "x"); return end
+			_G.SRT_SelectedPlayer = selName
 			if not hasGunInHand() then BigGunNotify("nogun"); return end
 			BigGunNotify("ammo")
 			task.spawn(function() wsSlimeKill(p) end)
-			Notify("Killed " .. SelectedPlayer, 2, "check")
+			Notify("Killed " .. selName, 2, "check")
 		end
 	})
 	XenoSec:Button({
@@ -3124,6 +3123,38 @@ local function LaunchSRTUtilityUI()
 end
 
 	
+
+local function SRT_GetSelectedPlayer()
+	local candidates = {}
+	if type(Flags) == "table" then
+		for k, v in pairs(Flags) do
+			if type(k) == "string" and k:lower():find("player") and type(v) == "string" and v ~= "" then
+				table.insert(candidates, v)
+			end
+		end
+		if type(Flags.SelectedPlayer) == "string" and Flags.SelectedPlayer ~= "" then
+			table.insert(candidates, 1, Flags.SelectedPlayer)
+		end
+	end
+	if type(_G.SRT_SelectedPlayer) == "string" and _G.SRT_SelectedPlayer ~= "" then
+		table.insert(candidates, 1, _G.SRT_SelectedPlayer)
+	end
+	local env = (type(getgenv) == "function" and getgenv()) or _G
+	if type(env.SRT_SelectedPlayer) == "string" and env.SRT_SelectedPlayer ~= "" then
+		table.insert(candidates, 1, env.SRT_SelectedPlayer)
+	end
+	for _, name in ipairs(candidates) do
+		local plr = Players:FindFirstChild(name)
+		if plr then return name, plr end
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p.Name:lower():find(name:lower(), 1, true) or p.DisplayName:lower():find(name:lower(), 1, true) then
+				return p.Name, p
+			end
+		end
+	end
+	return nil, nil
+end
+
 local function hasGunInHand()
 	local char = LocalPlayer.Character
 	local tool = char and char:FindFirstChildOfClass("Tool")
@@ -3792,6 +3823,13 @@ local function SRT_RefreshPlayerDropdown()
 	end
 	table.sort(names)
 	getgenv().SRT_PlayerList = names
+	local dd = getgenv().SRT_PlayerDropdown
+	if dd then
+		if type(dd.Refresh) == "function" then pcall(dd.Refresh, dd, names)
+		elseif type(dd.SetOptions) == "function" then pcall(dd.SetOptions, dd, names)
+		elseif type(dd.Update) == "function" then pcall(dd.Update, dd, names)
+		end
+	end
 	if _G.SRT_SelectedPlayer and not Players:FindFirstChild(_G.SRT_SelectedPlayer) then
 		_G.SRT_SelectedPlayer = nil
 	end
