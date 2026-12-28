@@ -1311,6 +1311,13 @@ local visualsTab = Window:Tab({ Name = "Visuals", Icon = "rbxassetid://975260546
 local ExtraTab = Window:Tab({ Name = "Utility", Icon = "rbxassetid://103344771690872" })
 Library:Configs(Window)
 local function RunAutoDupeSellSoda()
+	local function SafeSafeNotify(msg, dur, kind)
+		if type(Notify) == "function" then
+			pcall(Notify, msg, dur or 3, kind or "info")
+		elseif Library and Library.Notifications and Library.Notifications.Create then
+			pcall(function() Library.Notifications:Create({ Name = tostring(msg), LifeTime = dur or 3 }) end)
+		end
+	end
 		if not _SRT_Active then return end
 		task.spawn(function()
 			task.wait(1)
@@ -2888,7 +2895,7 @@ local function RunAutoDupeSellSoda()
 				LaunchSRTUtilityUI()
 			end)
 			if not ok then
-				Notify("Auto Dupe/Sell Soda error: " .. tostring(err), 4, "alert-triangle")
+				SafeNotify("Auto Dupe/Sell Soda error: " .. tostring(err), 4, "alert-triangle")
 			end
 		end)
 	end
@@ -2904,7 +2911,7 @@ local function RunAutoDupeSellSoda()
 	MoneySec:Button({
 		Name = "Auto dupe/sell (new inf money)",
 		Callback = function()
-			Notify("Auto dupe/sell soda: cook soda and collect, don't sell.", 3, "loader")
+			SafeNotify("Auto dupe/sell soda: cook soda and collect, don't sell.", 3, "loader")
 			RunAutoDupeSellSoda()
 		end
 	})
