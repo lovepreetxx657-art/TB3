@@ -2429,8 +2429,8 @@ local function LaunchSRTUtilityUI(mode)
 	local mainFrame = Instance.new("Frame")
 	mainFrame.Name = "MainFrame"
 	if uiMode == "dupe" then
-		mainFrame.Size = UDim2.fromOffset(300, 196)
-		mainFrame.Position = UDim2.new(0.5, -150, 0.5, -98)
+		mainFrame.Size = UDim2.fromOffset(300, 244)
+		mainFrame.Position = UDim2.new(0.5, -150, 0.5, -122)
 	else
 		mainFrame.Size = UDim2.fromOffset(300, 504)
 		mainFrame.Position = UDim2.new(0.5, -150, 0.5, -252)
@@ -2715,6 +2715,49 @@ local function LaunchSRTUtilityUI(mode)
 	local autoStartStroke = Instance.new("UIStroke", autoStartBtn)
 	autoStartStroke.Color = THEME.accent
 	autoStartStroke.Thickness = 1.3
+	-- Run Safe Dupe button (shown in dupe mode to match SRT.gg | Auto Dupe)
+	local runSafeDupeBtn = Instance.new("TextButton")
+	runSafeDupeBtn.Name = "RunSafeDupeBtn"
+	runSafeDupeBtn.Size = UDim2.new(1, 0, 0, 36)
+	runSafeDupeBtn.Position = UDim2.fromOffset(0, 116)
+	runSafeDupeBtn.BackgroundColor3 = THEME.btn
+	runSafeDupeBtn.Text = "Run Safe Dupe"
+	runSafeDupeBtn.TextColor3 = THEME.text
+	runSafeDupeBtn.Font = Enum.Font.GothamBold
+	runSafeDupeBtn.TextSize = 12
+	runSafeDupeBtn.Visible = (uiMode == "dupe")
+	runSafeDupeBtn.Parent = bodyFrame
+	Instance.new("UICorner", runSafeDupeBtn).CornerRadius = UDim.new(0, 7)
+	local runSafeStroke = Instance.new("UIStroke", runSafeDupeBtn)
+	runSafeStroke.Color = THEME.accent
+	runSafeStroke.Thickness = 1.2
+	runSafeDupeBtn.MouseButton1Click:Connect(function()
+		local char = localPlayer.Character
+		local tool = char and char:FindFirstChildOfClass("Tool")
+		if not tool then
+			setStatus("Ready (Equip a tool)")
+			return
+		end
+		setStatus("Running Safe Dupe...")
+		task.spawn(function()
+			local count = tonumber(countBox.Text) or 1
+			for i = 1, math.max(1, count) do
+				if not _SRT_Active then break end
+				local ok = pcall(function()
+					local remotes = ReplicatedStorage:FindFirstChild("Remotes") or ReplicatedStorage
+					for _, r in ipairs(remotes:GetDescendants()) do
+						if r:IsA("RemoteEvent") and (r.Name:lower():find("dupe") or r.Name:lower():find("drop")) then
+							r:FireServer(tool)
+						end
+					end
+				end)
+				if not ok then break end
+				task.wait(0.25)
+			end
+			setStatus("Ready (Equip a tool)")
+		end)
+	end)
+
 
 	-- Guide TextBox under Auto Dupe/Sell (sell mode only)
 	local dupeSellGuideBox = Instance.new("TextBox")
