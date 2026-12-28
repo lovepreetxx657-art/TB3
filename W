@@ -32,7 +32,6 @@ local Library = (function()
 		if ok and type(res) == "table" and type(res.Body) == "string" then raw = res.Body end
 	end
 	if not raw then
-		warn("[SRT.gg] Failed to fetch Evenesce library; using fallback.")
 		return {
 			Notification = function() end,
 			Window = function()
@@ -45,12 +44,10 @@ local Library = (function()
 	local loader = (type(loadstring) == "function" and loadstring) or load
 	local okChunk, chunk = pcall(loader, raw)
 	if not okChunk or type(chunk) ~= "function" then
-		warn("[SRT.gg] Library compile failed; using fallback.")
 		return { Notification = function() end, Window = function() return { Watermark = function() end, Tab = function() return { SubSection = function() return { Section = function() return { Toggle = function() return { Keybind = function() end } end, Slider = function() end, Dropdown = function() end, Button = function() end } end } end } end } end, Flags = {} }
 	end
 	local okExec, lib = pcall(chunk)
 	if not okExec or type(lib) ~= "table" then
-		warn("[SRT.gg] Library execution failed; using fallback.")
 		return { Notification = function() end, Window = function() return { Watermark = function() end, Tab = function() return { SubSection = function() return { Section = function() return { Toggle = function() return { Keybind = function() end } end, Slider = function() end, Dropdown = function() end, Button = function() end } end } end } end } end, Flags = {} }
 	end
 	return lib
@@ -1263,54 +1260,6 @@ do
 	})
 	EmoteSec:Button({ Name = "Stop Twerk", Callback = function() task.spawn(stopTwerk) end })
 
-	local OutfitSub = MainTab:SubSection({ Name = "Clothing", OneColumn = true })
-	local OutfitSec = OutfitSub:Section({ Name = "Clothing Presets" })
-	do
-		local remote = ReplicatedStorage:FindFirstChild("ClothShopRemote")
-		local clothingList = ReplicatedStorage:FindFirstChild("ClothingList")
-		local woody = ReplicatedStorage:FindFirstChild("WoodyHats")
-		local function collectItems(folder)
-			local items = {}
-			if folder then for _, item in ipairs(folder:GetChildren()) do table.insert(items, item.Name) end end
-			return items
-		end
-		local categories = {
-			Shirts = clothingList and collectItems(clothingList:FindFirstChild("Shirts")) or {},
-			Pants = clothingList and collectItems(clothingList:FindFirstChild("Pants")) or {},
-			Hats = woody and collectItems(woody:FindFirstChild("Hats")) or {},
-			Glasses = woody and collectItems(woody:FindFirstChild("Glasses")) or {},
-			Masks = woody and collectItems(woody:FindFirstChild("Masks")) or {},
-			Shiestys = woody and collectItems(woody:FindFirstChild("Shiestys")) or {}
-		}
-		local function randomFrom(tbl) return (tbl and #tbl > 0) and tbl[math.random(1, #tbl)] or nil end
-		local outfit_loop = false
-		OutfitSec:Toggle({
-			Name = "Outfit Hacks",
-			Default = false,
-			Callback = function(val)
-				outfit_loop = val
-				if val then
-					task.spawn(function()
-						while _SRT_Active and outfit_loop do
-							if remote then
-								pcall(function()
-									remote:FireServer("Reset Data")
-									for category, itemList in pairs(categories) do
-										local chosen = randomFrom(itemList)
-										if chosen then remote:FireServer("Buy", category, chosen); remote:FireServer("Wear", category, chosen) end
-									end
-								end)
-							end
-							task.wait(1)
-						end
-					end)
-					Notify("Outfit Hacks Enabled!", 5, "check")
-				else
-					Notify("Outfit Hacks Disabled!", 5, "x")
-				end
-			end
-		})
-	end
 end
 
 -- ============================================================================
@@ -2739,8 +2688,7 @@ do
 			repeat
 				local ok, raw = pcall(function() return game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100" .. (cursor ~= "" and "&cursor=" .. cursor or "")) end)
 				if not ok then break end
-				local okDecode, data = pcall(function() return HttpService:JSONDecode(raw) end)
-				if not okDecode or type(data) ~= "table" then break end
+				local data = HttpService:JSONDecode(raw)
 				for _, s in ipairs(data.data or {}) do if s.id ~= game.JobId and s.playing < s.maxPlayers then table.insert(servers, s) end end
 				cursor = data.nextPageCursor
 			until not cursor or #servers > 0
@@ -2755,8 +2703,7 @@ do
 			repeat
 				local ok, raw = pcall(function() return game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100" .. (cursor ~= "" and "&cursor=" .. cursor or "")) end)
 				if not ok then break end
-				local okDecode, data = pcall(function() return HttpService:JSONDecode(raw) end)
-				if not okDecode or type(data) ~= "table" then break end
+				local data = HttpService:JSONDecode(raw)
 				for _, s in ipairs(data.data or {}) do if s.id ~= game.JobId and s.playing < s.maxPlayers then table.insert(servers, s) end end
 				cursor = data.nextPageCursor
 			until not cursor or #servers > 0
@@ -3133,6 +3080,7 @@ do
 	local BankSec = MoneySub:Section({ Name = "Banking Options", Side = "Right" })
 
 	local function LaunchSafeDupeUI()
+		if true then return end
 		local playerGui = LocalPlayer:WaitForChild("PlayerGui")
 
 		if playerGui:FindFirstChild("SRT_AutoDupeUI") then
@@ -3546,12 +3494,49 @@ do
 		end)
 	end
 
-	MoneySec:Button({
-		Name = "Auto Dupe Menu",
-		Callback = function()
-			if _SRT_Active then
-				LaunchSafeDupeUI()
+
+	local directAutoDupeRunning = false
+	MoneySec:Toggle({
+		Name = "Auto Dupe / Sell Soda (Direct)",
+		Flag = "DirectAutoDupe_TheBronx",
+		Default = false,
+		Callback = function(enabled)
+			directAutoDupeRunning = enabled
+			if not enabled then
+				getgenv().SwimMethod = false
+				Notify("Direct Auto Dupe stopped", 3, "x")
+				return
 			end
+			Notify("Direct Auto Dupe started (no UI)", 3, "check")
+			task.spawn(function()
+				while _SRT_Active and directAutoDupeRunning do
+					local char = LocalPlayer.Character
+					local hrp = char and char:FindFirstChild("HumanoidRootPart")
+					local hum = char and char:FindFirstChildOfClass("Humanoid")
+					local tool = char and char:FindFirstChildOfClass("Tool")
+					local safe = GetTargetSafe()
+					local safeCF = safe and GetSafeCFrame(safe)
+					if char and hrp and hum and tool and safe and safeCF then
+						local origCF = hrp.CFrame
+						local toolName = tool.Name
+						ForceUnifiedTeleport(safeCF * CFrame.new(0, 2.5, 0))
+						task.wait(0.35)
+						pcall(function() hum:UnequipTools() end)
+						local bpRem = ReplicatedStorage:FindFirstChild("BackpackRemote")
+						local invRem = ReplicatedStorage:FindFirstChild("Inventory")
+						if bpRem then pcall(function() bpRem:InvokeServer("Store", toolName) end) end
+						if invRem then pcall(function() invRem:FireServer("Change", toolName, "Backpack", safe) end) end
+						task.wait(1.2)
+						if bpRem then pcall(function() bpRem:InvokeServer("Grab", toolName) end) end
+						task.wait(0.35)
+						ForceUnifiedTeleport(origCF)
+						local bpTool = LocalPlayer.Backpack:FindFirstChild(toolName)
+						if bpTool then pcall(function() hum:EquipTool(bpTool) end) end
+					end
+					task.wait(0.6)
+				end
+				getgenv().SwimMethod = false
+			end)
 		end
 	})
 
@@ -3724,124 +3709,3 @@ do
 end
 
 Notify("Loaded. Press RightCTRL to toggle the menu.", 6, "check")
-
--- Companion top-right purple circle toggle (does not alter SRT.gg logic above)
-do
-	local Players = game:GetService("Players")
-	local UserInputService = game:GetService("UserInputService")
-	local CoreGui = game:GetService("CoreGui")
-
-	local lp = Players.LocalPlayer
-	local parentGui = (gethui and gethui()) or CoreGui
-
-	local old = parentGui:FindFirstChild("SRT_PurpleToggle")
-	if old then old:Destroy() end
-
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "SRT_PurpleToggle"
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 10000
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.Parent = parentGui
-
-	local btn = Instance.new("ImageButton")
-	btn.Name = "ToggleCircle"
-	btn.Size = UDim2.fromOffset(48, 48)
-	btn.Position = UDim2.new(1, -64, 0, 16)
-	btn.BackgroundColor3 = Color3.fromRGB(138, 43, 226)
-	btn.BorderSizePixel = 0
-	btn.Image = "rbxassetid://74643671263769"
-	btn.ScaleType = Enum.ScaleType.Fit
-	btn.Active = true
-	btn.Parent = gui
-
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
-
-	local stroke = Instance.new("UIStroke", btn)
-	stroke.Color = Color3.fromRGB(195, 130, 255)
-	stroke.Thickness = 2
-
-	local pad = Instance.new("UIPadding", btn)
-	pad.PaddingTop = UDim.new(0, 6)
-	pad.PaddingBottom = UDim.new(0, 6)
-	pad.PaddingLeft = UDim.new(0, 6)
-	pad.PaddingRight = UDim.new(0, 6)
-
-	local dragging, dragInput, dragStart, startPos, moved = false, nil, nil, nil, false
-	btn.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			moved = false
-			dragStart = input.Position
-			startPos = btn.Position
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					dragging = false
-				end
-			end)
-		end
-	end)
-	btn.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			dragInput = input
-		end
-	end)
-	UserInputService.InputChanged:Connect(function(input)
-		if dragging and input == dragInput then
-			local delta = input.Position - dragStart
-			if delta.Magnitude > 5 then moved = true end
-			btn.Position = UDim2.new(
-				startPos.X.Scale, startPos.X.Offset + delta.X,
-				startPos.Y.Scale, startPos.Y.Offset + delta.Y
-			)
-		end
-	end)
-
-	local function findEvenesceRoot()
-		local roots = { parentGui, CoreGui }
-		local pgui = lp and lp:FindFirstChild("PlayerGui")
-		if pgui then table.insert(roots, pgui) end
-
-		for _, root in ipairs(roots) do
-			for _, g in ipairs(root:GetChildren()) do
-				if g ~= gui and (g:IsA("ScreenGui") or g:IsA("Folder")) then
-					local name = g.Name:lower()
-					if name:find("evenesce") or name:find("srt") then
-						return g
-					end
-					for _, d in ipairs(g:GetDescendants()) do
-						if d:IsA("TextLabel") and d.Text:find("SRT.gg") then
-							return g
-						end
-					end
-				end
-			end
-		end
-		return nil
-	end
-
-	local uiOpen = true
-	local function setUIVisible(state)
-		uiOpen = state
-		local root = findEvenesceRoot()
-		if root then
-			if root:IsA("ScreenGui") then
-				root.Enabled = state
-			else
-				for _, child in ipairs(root:GetChildren()) do
-					if child:IsA("GuiObject") then
-						child.Visible = state
-					elseif child:IsA("ScreenGui") then
-						child.Enabled = state
-					end
-				end
-			end
-		end
-		btn.BackgroundColor3 = state and Color3.fromRGB(138, 43, 226) or Color3.fromRGB(85, 30, 145)
-	end
-
-	btn.MouseButton1Click:Connect(function()
-		if moved then return end
-		setUIVisible(not uiOpen)
-	end)
-end
