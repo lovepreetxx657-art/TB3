@@ -1,5 +1,3 @@
--- Fixed W.txt (nil-call & executor compatibility guards)
--- Destroy any previous SRT.gg instance before initializing
 if type(getgenv().SRT_DestroyPrevious) == "function" then
 	pcall(getgenv().SRT_DestroyPrevious)
 end
@@ -24,10 +22,9 @@ end
 
 local Library = (function()
 	local url = "https://raw.githubusercontent.com/chromatiks/evenesce/refs/heads/main/library.lua"
-	local httpGet = (type(game.HttpGet) == "function" and game.HttpGet) or (type(syn) == "table" and syn.request and nil) or nil
 	local raw = nil
-	if httpGet then
-		local ok, res = pcall(httpGet, game, url)
+	if type(game.HttpGet) == "function" then
+		local ok, res = pcall(game.HttpGet, game, url)
 		if ok and type(res) == "string" and #res > 0 then raw = res end
 	end
 	if not raw and type(request) == "function" then
@@ -35,29 +32,12 @@ local Library = (function()
 		if ok and type(res) == "table" and type(res.Body) == "string" then raw = res.Body end
 	end
 	if not raw then
-		warn("[SRT.gg] Failed to fetch Evenesce library; using minimal fallback UI.")
+		warn("[SRT.gg] Failed to fetch Evenesce library; using fallback.")
 		return {
 			Notification = function() end,
 			Window = function()
-				local stubTab = {
-					SubSection = function()
-						local stubSec = {
-							Section = function()
-								return {
-									Toggle = function() return { Keybind = function() end } end,
-									Slider = function() end,
-									Dropdown = function() end,
-									Button = function() end,
-								}
-							end,
-						}
-						return stubSec
-					end,
-				}
-				return {
-					Watermark = function() end,
-					Tab = function() return stubTab end,
-				}
+				local stubSec = { Section = function() return { Toggle = function() return { Keybind = function() end } end, Slider = function() end, Dropdown = function() end, Button = function() end } end }
+				return { Watermark = function() end, Tab = function() return { SubSection = function() return stubSec end } end }
 			end,
 			Flags = {},
 		}
@@ -65,12 +45,12 @@ local Library = (function()
 	local loader = (type(loadstring) == "function" and loadstring) or load
 	local okChunk, chunk = pcall(loader, raw)
 	if not okChunk or type(chunk) ~= "function" then
-		warn("[SRT.gg] Library chunk compile failed; using minimal fallback.")
+		warn("[SRT.gg] Library compile failed; using fallback.")
 		return { Notification = function() end, Window = function() return { Watermark = function() end, Tab = function() return { SubSection = function() return { Section = function() return { Toggle = function() return { Keybind = function() end } end, Slider = function() end, Dropdown = function() end, Button = function() end } end } end } end } end, Flags = {} }
 	end
 	local okExec, lib = pcall(chunk)
 	if not okExec or type(lib) ~= "table" then
-		warn("[SRT.gg] Library execution failed; using minimal fallback.")
+		warn("[SRT.gg] Library execution failed; using fallback.")
 		return { Notification = function() end, Window = function() return { Watermark = function() end, Tab = function() return { SubSection = function() return { Section = function() return { Toggle = function() return { Keybind = function() end } end, Slider = function() end, Dropdown = function() end, Button = function() end } end } end } end } end, Flags = {} }
 	end
 	return lib
@@ -2757,7 +2737,7 @@ do
 		Callback = function()
 			local servers, cursor = {}, ""
 			repeat
-				local ok, raw = pcall(function() return type(game.HttpGet) == "function" and game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100" .. (cursor ~= "" and "&cursor=" .. cursor or "")) or "" end)
+				local ok, raw = pcall(function() return game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100" .. (cursor ~= "" and "&cursor=" .. cursor or "")) end)
 				if not ok then break end
 				local okDecode, data = pcall(function() return HttpService:JSONDecode(raw) end)
 				if not okDecode or type(data) ~= "table" then break end
@@ -2773,7 +2753,7 @@ do
 		Callback = function()
 			local servers, cursor = {}, ""
 			repeat
-				local ok, raw = pcall(function() return type(game.HttpGet) == "function" and game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100" .. (cursor ~= "" and "&cursor=" .. cursor or "")) or "" end)
+				local ok, raw = pcall(function() return game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100" .. (cursor ~= "" and "&cursor=" .. cursor or "")) end)
 				if not ok then break end
 				local okDecode, data = pcall(function() return HttpService:JSONDecode(raw) end)
 				if not okDecode or type(data) ~= "table" then break end
