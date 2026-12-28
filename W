@@ -1853,33 +1853,7 @@ do
 	local SelectSec = PlrSub:Section({ Name = "Select Player" })
 	local ActionSec = PlrSub:Section({ Name = "Player Actions", Side = "Right" })
 
-	ActionSec:Button({
-		Name = "Kill Player",
-		Callback = function()
-			local SelectedPlayer = _G.SRT_SelectedPlayer or (Flags and Flags.SelectedPlayer)
-			if not SelectedPlayer then Notify("Select a player first!", 2, "x"); return end
-			local p = Players:FindFirstChild(SelectedPlayer)
-			if not p or not p.Character then Notify("Player not found!", 2, "x"); return end
-			if not hasGunInHand() then BigGunNotify("nogun"); return end
-			BigGunNotify("ammo")
-			task.spawn(function() wsSlimeKill(p) end)
-			Notify("Killed " .. SelectedPlayer, 2, "check")
-		end
-	})
 
-	ActionSec:Button({
-		Name = "Down Player",
-		Callback = function()
-			local SelectedPlayer = _G.SRT_SelectedPlayer or (Flags and Flags.SelectedPlayer)
-			if not SelectedPlayer then Notify("Select a player first!", 2, "x"); return end
-			local p = Players:FindFirstChild(SelectedPlayer)
-			if not p or not p.Character then Notify("Player not found!", 2, "x"); return end
-			if not hasGunInHand() then BigGunNotify("nogun"); return end
-			BigGunNotify("ammo")
-			task.spawn(function() wsSlimeDown(p) end)
-			Notify("Downed " .. SelectedPlayer, 2, "check")
-		end
-	})
 
 	local function getPlayerNames()
 		local items = {}
@@ -2075,137 +2049,15 @@ do
 	ActionSec:Toggle({ Name = "Bring Player - Client", Flag = "BringP_TheBronx", Default = false, Callback = function(s) Config.TheBronx.PlayerUtilities.BringingPlayer = s end })
 	ActionSec:Toggle({ Name = "Bug/Kill Player - Vehicle", Flag = "BugP_TheBronx", Default = false, Callback = function(s) Config.TheBronx.PlayerUtilities.BugPlayer = s end })
 	ActionSec:Toggle({ Name = "Auto Kill - Hold Gun", Flag = "AutoKillP_TheBronx", Default = false, Callback = function(s) Config.TheBronx.PlayerUtilities.AutoKill = s end })
-	ActionSec:Button({ Name = "Kill Player - Hold Gun", Callback = function() if not GetEquippedGun() then return Notify("Equip a gun first!", 3, "alert-triangle") end; local p = Players:FindFirstChild(Config.TheBronx.PlayerUtilities.SelectedPlayer or ""); if p then FireGunAtTarget(p, "Head", 999999) end end })
-	ActionSec:Button({ Name = "Down Player - Hold Gun", Callback = function() if not GetEquippedGun() then return Notify("Equip a gun first!", 3, "alert-triangle") end; local p = Players:FindFirstChild(Config.TheBronx.PlayerUtilities.SelectedPlayer or ""); local hum = p and p.Character and p.Character:FindFirstChildOfClass("Humanoid"); if hum and hum.Health > 0 then FireGunAtTarget(p, "HumanoidRootPart", math.max(1, hum.Health - 5)) end end })
-end
-
--- ============================================================================
--- 6. WEAPONS TAB (Gun Mods, Sliders, Xeno Ammo, Custom Sounds, ServerSide)
--- ============================================================================
-do
-	local GunSub = WeaponsTab:SubSection({ Name = "Modifications", Default = true })
-	local GunToggles = GunSub:Section({ Name = "Weapon Modifications" })
-	local GunSliders = GunSub:Section({ Name = "Weapon Sliders", Side = "Right" })
-
-	if Game_Name == "The Bronx" and ReplicatedStorage:FindFirstChild("BlacklistedMarketTools") then
-		RequireSupport = type(select(2, pcall(require, ReplicatedStorage.BlacklistedMarketTools))) == "table"
-	end
-
-	if Game_Name == "The Bronx" and RequireSupport then
-		local OldWeaponValues = {}
-		local GetAllTools = LPH_NO_VIRTUALIZE(function(LocalToolsOnly)
-			local Result = {}
-			for _, container in ipairs({ not LocalToolsOnly and Lighting, LocalPlayer.Backpack, LocalPlayer.Character }) do
-				if typeof(container) == "Instance" then for _, item in ipairs(container:GetChildren()) do Result[#Result + 1] = item end end
-			end
-			return Result
-		end)
-		local GetPercentage = LPH_NO_VIRTUALIZE(function(DefaultValue, NewValue) return DefaultValue * (math.max(0, math.min(100, NewValue)) / 100) end)
-		local ModWeapon = LPH_JIT_MAX(function(Weapon)
-			local ModuleScript = Weapon:FindFirstChildOfClass("ModuleScript"); local OldConfig = OldWeaponValues[Weapon.Name]; if not OldConfig then return end
-			local Module = (ModuleScript and ModuleScript.Name == "Setting") and select(2, pcall(require, ModuleScript))
-			if type(Module) ~= "table" then return end
-			if debug and debug.setupvalue and getsenv and Weapon:FindFirstChild("GunScript_Local") then
-				local env = getsenv(Weapon.GunScript_Local)
-				if env and type(env.Reload) == "function" then
-					pcall(function()
-						debug.setupvalue(env.Reload, 3, Config.TheBronx._Modifications.InfiniteClips and 10000 or OldConfig.AmmoPerMag)
-						debug.setupvalue(env.Reload, 1, Config.TheBronx._Modifications.InfiniteAmmo and 10 or OldConfig.AmmoPerMag)
-					end)
-				end
-			end
-			Module.LimitedAmmoEnabled = false
-			if OldConfig.FireRate then Module.FireRate = Config.TheBronx._Modifications.ModifyFireRate and GetPercentage(OldConfig.FireRate, Config.TheBronx._Modifications.FireRateSpeed) or OldConfig.FireRate end
-			if OldConfig.ReloadTime then Module.ReloadTime = Config.TheBronx._Modifications.ModifyReloadSpeed and GetPercentage(OldConfig.ReloadTime, Config.TheBronx._Modifications.ReloadSpeed) or OldConfig.ReloadTime end
-			if Module.SpreadXY and OldConfig.SpreadXY then Module.SpreadXY = Config.TheBronx._Modifications.ModifySpreadValue and GetPercentage(OldConfig.SpreadXY, Config.TheBronx._Modifications.SpreadPercentage) or OldConfig.SpreadXY end
-			if Module.SpreadYX and OldConfig.SpreadYX then Module.SpreadYX = Config.TheBronx._Modifications.ModifySpreadValue and GetPercentage(OldConfig.SpreadYX, Config.TheBronx._Modifications.SpreadPercentage) or OldConfig.SpreadYX end
-			if Module.Spread ~= nil and OldConfig.Spread ~= nil then Module.Spread = Config.TheBronx._Modifications.ModifySpreadValue and GetPercentage(OldConfig.Spread, Config.TheBronx._Modifications.SpreadPercentage) or OldConfig.Spread end
-			if Module.SpreadX ~= nil and OldConfig.SpreadX ~= nil then Module.SpreadX = Config.TheBronx._Modifications.ModifySpreadValue and GetPercentage(OldConfig.SpreadX, Config.TheBronx._Modifications.SpreadPercentage) or OldConfig.SpreadX end
-			if Module.SpreadY ~= nil and OldConfig.SpreadY ~= nil then Module.SpreadY = Config.TheBronx._Modifications.ModifySpreadValue and GetPercentage(OldConfig.SpreadY, Config.TheBronx._Modifications.SpreadPercentage) or OldConfig.SpreadY end
-			if OldConfig.Recoil ~= nil then Module.Recoil = Config.TheBronx._Modifications.ModifyRecoilValue and GetPercentage(OldConfig.Recoil, Config.TheBronx._Modifications.RecoilPercentage) or OldConfig.Recoil end
-			if OldConfig.BaseDamage ~= nil then Module.BaseDamage = Config.TheBronx._Modifications.InfiniteDamage and math.huge or OldConfig.BaseDamage end
-			if OldConfig.Auto ~= nil then Module.Auto = Config.TheBronx._Modifications.Automatic or OldConfig.Auto end
-			if OldConfig.JamChance ~= nil then Module.JamChance = Config.TheBronx._Modifications.DisableJamming and 0 or OldConfig.JamChance end
-			if OldConfig.EquipTime ~= nil then Module.EquipTime = Config.TheBronx._Modifications.ModifyEquipSpeed and GetPercentage(OldConfig.EquipTime, Config.TheBronx._Modifications.EquipSpeed) or OldConfig.EquipTime end
-		end)
-		local ModWeapons = LPH_NO_VIRTUALIZE(function() for _, Weapon in ipairs(GetAllTools(true)) do if Weapon:IsA("Tool") then ModWeapon(Weapon) end end end)
-		local SetValues = LPH_NO_VIRTUALIZE(function()
-			for _, Weapon in ipairs(GetAllTools(false)) do
-				if Weapon:IsA("Tool") and not OldWeaponValues[Weapon.Name] then
-					local ms = Weapon:FindFirstChildOfClass("ModuleScript")
-					if ms and ms.Name == "Setting" then
-						local ok, req = pcall(require, ms)
-						if ok and type(req) == "table" then OldWeaponValues[Weapon.Name] = {}; for k, v in pairs(req) do OldWeaponValues[Weapon.Name][k] = v end end
-					end
-				end
-			end
-		end)
-		TrackConn(LocalPlayer.Backpack.ChildAdded:Connect(LPH_NO_VIRTUALIZE(function(item) if _SRT_Active and item:IsA("Tool") then SetValues(); ModWeapon(item) end end)))
-		if LocalPlayer.Character then TrackConn(LocalPlayer.Character.ChildAdded:Connect(LPH_NO_VIRTUALIZE(function(item) if _SRT_Active and item:IsA("Tool") then SetValues(); ModWeapon(item) end end))) end
-		TrackConn(LocalPlayer.CharacterAdded:Connect(function(char) TrackConn(char.ChildAdded:Connect(LPH_NO_VIRTUALIZE(function(item) if _SRT_Active and item:IsA("Tool") then SetValues(); ModWeapon(item) end end))) end))
-		local mt = getmetatable(Config.TheBronx.Modifications)
-		mt.__index = LPH_NO_VIRTUALIZE(function(_, key) return Config.TheBronx._Modifications[key] end)
-		mt.__newindex = LPH_NO_VIRTUALIZE(function(_, key, val) Config.TheBronx._Modifications[key] = val; ModWeapons() end)
-	end
-
-	do
-		local originalGunColors, wasEnabled = {}, false
-		local function applyRainbowToGun(gun, hue)
-			if not gun or not gun:IsA("Tool") then return end
-			if not originalGunColors[gun] then
-				originalGunColors[gun] = {}
-				for _, part in ipairs(gun:GetDescendants()) do if part:IsA("BasePart") and part.Name ~= "Handle" then originalGunColors[gun][part] = { Color = part.Color, Material = part.Material } end end
-			end
-			for _, part in ipairs(gun:GetDescendants()) do if part:IsA("BasePart") and part.Name ~= "Handle" then part.Color = Color3.fromHSV(hue, 1, 0.7); part.Material = Enum.Material.SmoothPlastic end end
-		end
-		local function restoreAllGuns()
-			for _, parts in pairs(originalGunColors) do for part, data in pairs(parts) do if part and part.Parent then part.Color, part.Material = data.Color, data.Material end end end
-			originalGunColors = {}
-		end
-		TrackConn(RunService.RenderStepped:Connect(function()
-			if not _SRT_Active then return end
-			if not Config.TheBronx._Modifications.RainbowGuns then if wasEnabled then restoreAllGuns(); wasEnabled = false end; return end
-			wasEnabled = true; local hue = (tick() * 1) % 1
-			if LocalPlayer.Character then for _, t in ipairs(LocalPlayer.Character:GetChildren()) do if t:IsA("Tool") then applyRainbowToGun(t, hue) end end end
-			for _, t in ipairs(LocalPlayer.Backpack:GetChildren()) do if t:IsA("Tool") then applyRainbowToGun(t, hue) end end
-		end))
-	end
-
-	local gunFlags = {
-		{ "Infinite Ammo", "INFAMMO_TheBronx", "InfiniteAmmo" },
-		{ "Infinite Clips", "INFCLIPS_TheBronx", "InfiniteClips" },
-		{ "One Tap", "INFDAMAGE_TheBronx", "InfiniteDamage" },
-		{ "Fully Automatic", "AutoGuns_TheBronx", "Automatic" },
-		{ "Rainbow Weapons", "RbGuns_TheBronx", "RainbowGuns" },
-		{ "Modify Fire Rate", "FireRate_TheBronx", "ModifyFireRate" },
-		{ "Modify Reload Speed", "Reloadspd_TheBronx", "ModifyReloadSpeed" },
-		{ "Modify Equip Speed", "EquipSpeed_TheBronx", "ModifyEquipSpeed" },
-		{ "Modify Spread Value", "SpreadVal_TheBronx", "ModifySpreadValue" },
-		{ "Modify Recoil Value", "ModRecoil_TheBronx", "ModifyRecoilValue" },
-		{ "Disable Jamming", "dsbJAM_TheBronx", "DisableJamming" },
-	}
-	for _, g in ipairs(gunFlags) do GunToggles:Toggle({ Name = g[1], Flag = g[2], Default = false, Callback = function(v) Config.TheBronx._Modifications[g[3]] = v end }) end
-
-	GunSliders:Slider({ Name = "Modify Fire Rate", Min = 30, Max = 100, Default = 60, Flag = "FireSpeed_TheBronx", Callback = function(v) Config.TheBronx._Modifications.FireRateSpeed = v end })
-	GunSliders:Slider({ Name = "Modify Spread Value", Min = 0, Max = 100, Default = 50, Flag = "SpreadValue_TheBronx", Callback = function(v) Config.TheBronx._Modifications.SpreadPercentage = v end })
-	GunSliders:Slider({ Name = "Modify Recoil Value", Min = 0, Max = 100, Default = 50, Flag = "RecoillValue_TheBronx", Callback = function(v) Config.TheBronx._Modifications.RecoilPercentage = v end })
-	GunSliders:Slider({ Name = "Modify Reload Speed", Min = 0, Max = 100, Default = 50, Flag = "ReloadSpeedd_TheBronx", Callback = function(v) Config.TheBronx._Modifications.ReloadSpeed = v end })
-	GunSliders:Slider({ Name = "Modify Equip Speed", Min = 0, Max = 100, Default = 50, Flag = "EquipSpeedd_TheBronx", Callback = function(v) Config.TheBronx._Modifications.EquipSpeed = v end })
-
-	local ExtraGunSub = WeaponsTab:SubSection({ Name = "Ammo & Effects" })
-	local XenoSec = ExtraGunSub:Section({ Name = "Xeno / Mobile Ammo" })
-	local SoundSec = ExtraGunSub:Section({ Name = "Custom Weapon Sounds", Side = "Right" })
-
-	XenoSec:Button({
-		Name = "Enable Inf Ammo",
-		Callback = function()
-			if not LocalPlayer.Character then return end
-			for _, v in ipairs(LocalPlayer.Character:GetChildren()) do
-				if v:IsA("Tool") and v:FindFirstChild("GunScript_Server") and v.GunScript_Server:FindFirstChild("ChangeMagAndAmmo") then
-					pcall(function() v.GunScript_Server.ChangeMagAndAmmo:FireServer(99999, 0) end)
-				end
-			end
-			Notify("Inf Ammo Enabled — Drop & Re-Equip Gun", 4, "check")
+	ActionSec:Button({ Name = "Kill Player - Hold Gun", Callback = function()
+			local SelectedPlayer = _G.SRT_SelectedPlayer or (Flags and Flags.SelectedPlayer)
+			if not SelectedPlayer then Notify("Select a player first!", 2, "x"); return end
+			local p = Players:FindFirstChild(SelectedPlayer)
+			if not p or not p.Character then Notify("Player not found!", 2, "x"); return end
+			if not hasGunInHand() then BigGunNotify("nogun"); return end
+			BigGunNotify("ammo")
+			task.spawn(function() wsSlimeKill(p) end)
+			Notify("Killed " .. SelectedPlayer, 2, "check")
 		end
 	})
 	XenoSec:Button({
@@ -3930,3 +3782,28 @@ local function LaunchSafeDupeUI()
 end
 
 Notify("Loaded. Press RightCTRL to toggle the menu.", 6, "check")
+
+local function SRT_RefreshPlayerDropdown()
+	local names = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			table.insert(names, plr.Name)
+		end
+	end
+	table.sort(names)
+	getgenv().SRT_PlayerList = names
+	if _G.SRT_SelectedPlayer and not Players:FindFirstChild(_G.SRT_SelectedPlayer) then
+		_G.SRT_SelectedPlayer = nil
+	end
+end
+
+TrackConn(Players.PlayerAdded:Connect(function()
+	task.defer(SRT_RefreshPlayerDropdown)
+end))
+TrackConn(Players.PlayerRemoving:Connect(function(plr)
+	if _G.SRT_SelectedPlayer == plr.Name then
+		_G.SRT_SelectedPlayer = nil
+	end
+	task.defer(SRT_RefreshPlayerDropdown)
+end))
+SRT_RefreshPlayerDropdown()
