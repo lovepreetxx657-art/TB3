@@ -3728,8 +3728,8 @@ do
 				
 					local mainFrame = Instance.new("Frame")
 					mainFrame.Name = "MainFrame"
-					mainFrame.Size = UDim2.fromOffset(340, 408)
-					mainFrame.Position = UDim2.new(0.5, -170, 0.5, -204)
+					mainFrame.Size = UDim2.fromOffset(350, 488)
+					mainFrame.Position = UDim2.new(0.5, -175, 0.5, -244)
 					mainFrame.BackgroundColor3 = THEME.bg
 					mainFrame.BorderSizePixel = 0
 					mainFrame.Active = true
@@ -3824,6 +3824,34 @@ do
 					bodyFrame.BackgroundTransparency = 1
 					bodyFrame.Parent = mainFrame
 				
+					-- Read-only how-to / instructions box under Auto Start
+					local infoBox = Instance.new("TextLabel")
+					infoBox.Name = "HowToBox"
+					infoBox.Size = UDim2.new(1, 0, 0, 74)
+					infoBox.Position = UDim2.fromOffset(0, 276)
+					infoBox.BackgroundColor3 = THEME.panel
+					infoBox.BorderSizePixel = 0
+					infoBox.TextWrapped = true
+					infoBox.TextYAlignment = Enum.TextYAlignment.Top
+					infoBox.TextXAlignment = Enum.TextXAlignment.Left
+					infoBox.TextColor3 = THEME.muted
+					infoBox.Font = Enum.Font.GothamMedium
+					infoBox.TextSize = 10
+					infoBox.Text = "How to do it: first cook and collect soda (don't sell), select the pop in auto dupe/sell pop, then turn on auto dupe/sell soda. Runs forever and stops at 990k red money."
+					infoBox.Parent = bodyFrame
+					styleText(infoBox)
+					Instance.new("UICorner", infoBox).CornerRadius = UDim.new(0, 7)
+					local infoStroke = Instance.new("UIStroke", infoBox)
+					infoStroke.Color = THEME.accent
+					infoStroke.Thickness = 1
+					infoStroke.Transparency = 0.45
+					local infoPad = Instance.new("UIPadding")
+					infoPad.PaddingLeft = UDim.new(0, 8)
+					infoPad.PaddingRight = UDim.new(0, 8)
+					infoPad.PaddingTop = UDim.new(0, 6)
+					infoPad.PaddingBottom = UDim.new(0, 6)
+					infoPad.Parent = infoBox
+
 					-- Status card
 					local statusCard = Instance.new("Frame")
 					statusCard.Size = UDim2.new(1, 0, 0, 30)
@@ -3955,7 +3983,7 @@ do
 					startDropdownBtn.Size = UDim2.new(1, 0, 0, 34)
 					startDropdownBtn.Position = UDim2.fromOffset(0, 190)
 					startDropdownBtn.BackgroundColor3 = THEME.panel
-					startDropdownBtn.Text = "Auto Start Item: None v"
+					startDropdownBtn.Text = "Auto dupe/sell pop: None v"
 					startDropdownBtn.TextColor3 = THEME.text
 					startDropdownBtn.Font = Enum.Font.GothamBold
 					startDropdownBtn.TextSize = 12
@@ -3977,7 +4005,7 @@ do
 					autoStartBtn.Size = UDim2.new(1, 0, 0, 36)
 					autoStartBtn.Position = UDim2.fromOffset(0, 232)
 					autoStartBtn.BackgroundColor3 = THEME.btn
-					autoStartBtn.Text = "Auto Start (Cook & Collect): OFF"
+					autoStartBtn.Text = "Auto dupe/sell soda: OFF"
 					autoStartBtn.TextColor3 = THEME.text
 					autoStartBtn.Font = Enum.Font.GothamBold
 					autoStartBtn.TextSize = 11
@@ -4105,9 +4133,9 @@ do
 					local function updateStartDropdownButtonText()
 						local arrow = startDropdownOpen and "^" or "v"
 						if not selectedStartItem then
-							startDropdownBtn.Text = "Auto Start Item: None " .. arrow
+							startDropdownBtn.Text = "Auto dupe/sell pop: None " .. arrow
 						else
-							startDropdownBtn.Text = "Auto Start Item: " .. selectedStartItem .. " " .. arrow
+							startDropdownBtn.Text = "Auto dupe/sell pop: " .. selectedStartItem .. " " .. arrow
 						end
 					end
 				
@@ -4137,11 +4165,11 @@ do
 				
 					local function updateAutoStartVisual()
 						if autoStartEnabled then
-							autoStartBtn.Text = "Auto Start (Cook & Collect): ON"
+							autoStartBtn.Text = "Auto dupe/sell soda: ON"
 							autoStartBtn.BackgroundColor3 = THEME.activeRed
 							autoStartStroke.Color = THEME.bright
 						else
-							autoStartBtn.Text = "Auto Start (Cook & Collect): OFF"
+							autoStartBtn.Text = "Auto dupe/sell soda: OFF"
 							autoStartBtn.BackgroundColor3 = THEME.btn
 							autoStartStroke.Color = THEME.accent
 						end
@@ -4907,7 +4935,23 @@ do
 				
 						task.spawn(function()
 							local ok, err = pcall(function()
+					local function getRedMoneyValue()
+						local stored = player:FindFirstChild("stored")
+						if not stored then return 0 end
+						for _, name in ipairs({ "FilthyStack", "RedMoney", "FilthyMoney", "DirtyMoney" }) do
+							local v = stored:FindFirstChild(name)
+							if v and (v:IsA("IntValue") or v:IsA("NumberValue")) then
+								return tonumber(v.Value) or 0
+							end
+						end
+						return 0
+					end
+
 								while uiActive and isScriptActive() and autoStartEnabled and autoStartRunId == runId do
+									if getRedMoneyValue() >= 990000 then
+										setStatus("Stopped: reached 990k red money")
+										break
+									end
 									local targetItem = selectedStartItem
 									if type(targetItem) ~= "string" or targetItem == "" then
 										break
@@ -5051,7 +5095,7 @@ do
 		end
 	})
 	MoneySec:Button({
-		Name = "Auto Dupe/Sell Soda (Cook & Collect Only)",
+		Name = "Auto dupe/sell (new inf money)",
 		Callback = function()
 			Notify("Auto dupe/sell soda: cook soda and collect, don't sell.", 3, "loader")
 			RunAutoDupeSellSoda()
