@@ -1,3 +1,4 @@
+-- Edited & cleaned W.txt (SRT.gg | Evenesce)
 -- Destroy any previous SRT.gg instance before initializing
 if type(getgenv().SRT_DestroyPrevious) == "function" then
 	pcall(getgenv().SRT_DestroyPrevious)
@@ -45,6 +46,10 @@ getgenv().SRT_DestroyPrevious = function()
 	getgenv().RingBellLoop = false
 	getgenv().RingOnlyRunId = (getgenv().RingOnlyRunId or 0) + 1
 	_G.RainbowCarEnabled = false
+	if _G.RainbowCarThread then
+		pcall(function() task.cancel(_G.RainbowCarThread) end)
+		_G.RainbowCarThread = nil
+	end
 
 	pcall(function()
 		if type(getgenv().ResetAutoDupeState) == "function" then
@@ -2265,7 +2270,7 @@ do
 					BulletSize = v.BulletSize, BulletTransparency = v.BulletTransparency, BulletMaterial = v.BulletMaterial,
 					BulletLightEnabled = v.BulletLightEnabled, BulletLightBrightness = v.BulletLightBrightness,
 					BulletLightRange = v.BulletLightRange, BulletLightColor = v.BulletLightColor,
-					BulletParticleEnaled = v.BulletParticleEnaled, BulletParticleColor = v.BulletParticleColor,
+					BulletParticleEnabled = v.BulletParticleEnabled, BulletParticleColor = v.BulletParticleColor,
 					BulletParticleSize = v.BulletParticleSize, BulletParticleRate = v.BulletParticleRate,
 					BulletParticleLifetime = v.BulletParticleLifetime, BulletParticleSpeed = v.BulletParticleSpeed,
 					BulletParticleTexture = v.BulletParticleTexture, BulletTracerEnabled = v.BulletTracerEnabled,
@@ -2283,7 +2288,7 @@ do
 						v.BulletSize = mod_size; v.BulletTransparency = 1; v.BulletMaterial = mod_material
 						v.BulletLightEnabled = mod_light_enabled; v.BulletLightBrightness = mod_light_brightness; v.BulletLightRange = mod_light_range
 						if v.BulletLightColor then v.BulletLightColor = mod_light_color end
-						v.BulletParticleEnaled = mod_particle_enabled
+						v.BulletParticleEnabled = mod_particle_enabled
 						if v.BulletParticleColor then v.BulletParticleColor = mod_particle_color end
 						v.BulletParticleSize = mod_particle_size; v.BulletParticleRate = mod_particle_rate
 						v.BulletParticleLifetime = mod_particle_lifetime; v.BulletParticleSpeed = mod_particle_speed
@@ -2698,7 +2703,8 @@ do
 			repeat
 				local ok, raw = pcall(function() return game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100" .. (cursor ~= "" and "&cursor=" .. cursor or "")) end)
 				if not ok then break end
-				local data = HttpService:JSONDecode(raw)
+				local okDecode, data = pcall(function() return HttpService:JSONDecode(raw) end)
+				if not okDecode or type(data) ~= "table" then break end
 				for _, s in ipairs(data.data or {}) do if s.id ~= game.JobId and s.playing < s.maxPlayers then table.insert(servers, s) end end
 				cursor = data.nextPageCursor
 			until not cursor or #servers > 0
@@ -2713,7 +2719,8 @@ do
 			repeat
 				local ok, raw = pcall(function() return game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100" .. (cursor ~= "" and "&cursor=" .. cursor or "")) end)
 				if not ok then break end
-				local data = HttpService:JSONDecode(raw)
+				local okDecode, data = pcall(function() return HttpService:JSONDecode(raw) end)
+				if not okDecode or type(data) ~= "table" then break end
 				for _, s in ipairs(data.data or {}) do if s.id ~= game.JobId and s.playing < s.maxPlayers then table.insert(servers, s) end end
 				cursor = data.nextPageCursor
 			until not cursor or #servers > 0
@@ -2953,7 +2960,7 @@ do
 					["YelloCamoGloves"] = true, ["YelloShiesty"] = true, ["RedCamoGloves"] = true, ["RawSteak"] = true,
 					["Bandage"] = true, ["FakeCard"] = true, ["Ice-Fruit Bag"] = true, ["Ice-Fruit Cupz"] = true,
 					["FijiWater"] = true, ["FreshWater"] = true, ["Sledge Hammer"] = true, ["Water"] = true,
-					["Phone"] = true, ["Fist"] = true, ["Gunpermit"] = true, ["C UziBase1"] = true,
+					["Phone"] = true, ["Fist"] = true, ["GunPermit"] = true, ["C UziBase1"] = true,
 					["C UziStock2"] = true, ["C UziStock3"] = true, ["C G22Body1"] = true, ["C G22Body2"] = true,
 					["C G26Body1"] = true, ["C G26Body2"] = true, ["C AxeBody1"] = true, ["C AxeBody2"] = true,
 					["C FnBody1"] = true, ["C FnBody2"] = true, ["C RifleBody1"] = true, ["C RifleItems3"] = true,
@@ -3238,7 +3245,8 @@ do
 					dragInput = input
 				end
 			end)
-			UserInputService.InputChanged:Connect(function(input)
+			TrackConn(UserInputService.InputChanged:Connect(function(input)
+				if not dupeActive or not _SRT_Active then dragging = false; return end
 				if input == dragInput and dragging then
 					local delta = input.Position - dragStart
 					mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
@@ -3744,6 +3752,7 @@ do
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
+		if not _SRT_Active then dragging = false; return end
 		if dragging and input == dragInput then
 			local delta = input.Position - dragStart
 			if delta.Magnitude > 5 then moved = true end
