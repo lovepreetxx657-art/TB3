@@ -3763,6 +3763,662 @@ DupeSection:Button({
 	end
 })
 
+-- Red money reader & 990k cap helper (NO equip-and-sell loop)
+local RED_MONEY_CAP = 990000
+
+local function getRedMoneyAmount()
+	local player = Players.LocalPlayer
+	if not player then return 0 end
+
+	local candidates = { "FilthyStack", "RedMoney", "FilthyMoney", "DirtyMoney" }
+	local containers = {
+		player:FindFirstChild("stored"),
+		player:FindFirstChild("Stored"),
+		player:FindFirstChild("leaderstats"),
+		player:FindFirstChild("Stats"),
+		player
+	}
+
+	for _, container in ipairs(containers) do
+		if container then
+			for _, name in ipairs(candidates) do
+				local obj = container:FindFirstChild(name)
+				if obj then
+					if obj:IsA("IntValue") or obj:IsA("NumberValue") then
+						return tonumber(obj.Value) or 0
+					end
+					local attr = obj:GetAttribute("Value") or obj:GetAttribute("Amount")
+					if typeof(attr) == "number" then
+						return attr
+					end
+				end
+				local attr = container:GetAttribute(name)
+				if typeof(attr) == "number" then
+					return attr
+				end
+			end
+		end
+	end
+
+	return 0
+end
+
+local function normalizePopName(name)
+	return tostring(name or ""):lower():match("^%s*(.-)%s*$")
+end
+
+local function triggerPromptSafe(prompt)
+	if not prompt or not prompt.Parent or not prompt:IsA("ProximityPrompt") then return false end
+	local oldHold = prompt.HoldDuration
+	local oldDist = prompt.MaxActivationDistance
+	pcall(function()
+		prompt.HoldDuration = 0
+		prompt.MaxActivationDistance = math.max(prompt.MaxActivationDistance, 32)
+	end)
+	local ok = false
+	if typeof(fireproximityprompt) == "function" then
+		ok = pcall(fireproximityprompt, prompt)
+	end
+	if not ok then
+		ok = pcall(function()
+			prompt:InputHoldBegin()
+			task.wait(math.min(prompt.HoldDuration or 0, 0.05))
+			prompt:InputHoldEnd()
+		end)
+	end
+	pcall(function()
+		prompt.HoldDuration = oldHold
+		prompt.MaxActivationDistance = oldDist
+	end)
+	return ok
+end
+
+local function findCookingPotPrompt()
+	local pots = Workspace:FindFirstChild("CookingPots")
+	if pots then
+		for _, v in ipairs(pots:GetChildren()) do
+			if v:IsA("Model") or v:IsA("BasePart") then
+				local prompt = v:FindFirstChildWhichIsA("ProximityPrompt", true)
+				if prompt and prompt.Enabled then
+					return v, prompt
+				end
+			end
+		end
+	end
+	return nil, nil
+end
+
+local function findToolByPopName(popName)
+	local target = normalizePopName(popName)
+	if target == "" then return nil end
+	local char = LocalPlayer.Character
+	if char then
+		for _, obj in ipairs(char:GetChildren()) do
+			if obj:IsA("Tool") and normalizePopName(obj.Name) == target then
+				return obj
+			end
+		end
+	end
+	local bp = LocalPlayer:FindFirstChild("Backpack")
+	if bp then
+		for _, obj in ipairs(bp:GetChildren()) do
+			if obj:IsA("Tool") and normalizePopName(obj.Name) == target then
+				return obj
+			end
+		end
+	end
+	return nil
+end
+
+local function collectOrTakePopOnce(popName)
+	local safe = GetTargetSafe()
+	local safeCF = GetSafeCFrame(safe)
+	local invRemote = ReplicatedStorage:FindFirstChild("Inventory")
+	local backpackRemote = ReplicatedStorage:FindFirstChild("BackpackRemote")
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+	-- 1. If already in Backpack/Character, store/dupe in safe if available (never equip-and-sell)
+	local tool = findToolByPopName(popName)
+	if tool and safe and safeCF and hrp then
+		local oldCF = hrp.CFrame
+		pcall(FastTP, safeCF * CFrame.new(0, 2.5, 0))
+		task.wait(0.25)
+		if hum then pcall(function() hum:UnequipTools() end) end
+		if backpackRemote then
+			pcall(function() backpackRemote:InvokeServer("Store", tool.Name) end)
+		end
+		if invRemote then
+			pcall(function() invRemote:FireServer("Change", tool.Name, "Backpack", safe) end)
+		end
+		task.wait(0.45)
+		if backpackRemote then
+			pcall(function() backpackRemote:InvokeServer("Grab", tool.Name) end)
+		end
+		pcall(FastTP, oldCF)
+		return true
+	end
+
+	-- 2. Otherwise pull from safe InvData if present
+	local invData = LocalPlayer:FindFirstChild("InvData")
+	if invData and safe and safeCF and hrp and invRemote then
+		for _, child in ipairs(invData:GetChildren()) do
+			if normalizePopName(child.Name) == normalizePopName(popName) then
+				local oldCF = hrp.CFrame
+				pcall(FastTP, safeCF * CFrame.new(0, 2.5, 0))
+				task.wait(0.2)
+				pcall(function() invRemote:FireServer("Change", child.Name, "Inv", safe) end)
+				task.wait(0.2)
+				pcall(FastTP, oldCF)
+				return true
+			end
+		end
+	end
+
+	return false
+end
+
+local function cookAndCollectPopOnce(popName, setStatus)
+	local pot, prompt = findCookingPotPrompt()
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+	if pot and prompt and hrp then
+		local oldCF = hrp.CFrame
+		local potPart = pot:IsA("BasePart") and pot or (pot:FindFirstChild("CookPart") or pot:FindFirstChildWhichIsA("BasePart", true))
+		if potPart then
+			if setStatus then setStatus("Cooking soda: " .. tostring(popName)) end
+			pcall(FastTP, potPart.CFrame * CFrame.new(0, 3, 0))
+			task.wait(0.25)
+			triggerPromptSafe(prompt)
+			task.wait(0.6)
+
+			local tool = findToolByPopName(popName)
+			if tool and hum and tool.Parent ~= char then
+				pcall(function() hum:EquipTool(tool) end)
+				task.wait(0.2)
+				triggerPromptSafe(prompt)
+				task.wait(0.5)
+			end
+			pcall(FastTP, oldCF)
+			return true
+		end
+	end
+
+	return collectOrTakePopOnce(popName)
+end
+
+-- Core runner fired by the UI toggle button
+function RunAutoDupeSellSoda(selectedPop, isEnabledFn, setStatusFn)
+	local ok, err = pcall(function()
+		if type(selectedPop) ~= "string" or selectedPop == "" then
+			if setStatusFn then setStatusFn("Select a pop in 'auto dupe/sell pop' first") end
+			SafeNotify("Select a pop in 'auto dupe/sell pop' first.", 3.5)
+			return
+		end
+
+		if getRedMoneyAmount() >= RED_MONEY_CAP then
+			if setStatusFn then setStatusFn("Stopped: Red money >= 990,000") end
+			SafeNotify("Red money reached 990,000. Auto dupe/sell soda stopped.", 4)
+			return
+		end
+
+		getgenv().SRT_AutoDupeSodaRunning = true
+		local cycles = 0
+
+		while _SRT_Active and isEnabledFn() do
+			local redMoney = getRedMoneyAmount()
+			if redMoney >= RED_MONEY_CAP then
+				if setStatusFn then setStatusFn("Stopped at 990k red money (" .. tostring(redMoney) .. ")") end
+				SafeNotify("Reached 990k red money — stopping auto dupe/sell soda.", 4)
+				break
+			end
+
+			cycles += 1
+			if setStatusFn then
+				setStatusFn("Cook/collect/dupe #" .. tostring(cycles) .. " (" .. selectedPop .. ") | Red: " .. tostring(redMoney))
+			end
+
+			cookAndCollectPopOnce(selectedPop, setStatusFn)
+			task.wait(0.65)
+		end
+	end)
+
+	getgenv().SRT_AutoDupeSodaRunning = false
+	if not ok then
+		if setStatusFn then setStatusFn("Error: " .. tostring(err)) end
+		SafeNotify("Auto dupe/sell soda error: " .. tostring(err), 4)
+	end
+end
+
+-- SRT_AutoDupeUI (dark/red SRT theme, draggable, RightShift toggle, NO X button, sized to prevent clipping)
+local function LaunchSRTAutoDupeUI()
+	local ok, err = pcall(function()
+		local player = Players.LocalPlayer
+		local playerGui = player and (player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 5))
+		if not playerGui then return end
+
+		local existing = playerGui:FindFirstChild("SRT_AutoDupeUI")
+		if existing then existing:Destroy() end
+
+		local uiActive = true
+		local running = false
+		local runId = 0
+		local selectedPop = nil
+		local dropdownOpen = false
+
+		local THEME = {
+			bg = Color3.fromRGB(12, 12, 14),
+			panel = Color3.fromRGB(22, 15, 16),
+			btn = Color3.fromRGB(28, 18, 20),
+			btnHover = Color3.fromRGB(40, 22, 25),
+			activeRed = Color3.fromRGB(165, 28, 28),
+			accent = Color3.fromRGB(185, 30, 30),
+			bright = Color3.fromRGB(225, 52, 52),
+			text = Color3.fromRGB(242, 242, 245),
+			muted = Color3.fromRGB(185, 172, 174),
+		}
+
+		local function styleText(obj)
+			if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+				obj.TextStrokeTransparency = 1
+			end
+		end
+
+		local screenGui = TrackInst(Instance.new("ScreenGui"))
+		screenGui.Name = "SRT_AutoDupeUI"
+		screenGui.ResetOnSpawn = false
+		screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		screenGui.DisplayOrder = 999
+		screenGui.Enabled = true
+		screenGui.Parent = playerGui
+
+		local connections = {}
+		local function trackConn(c)
+			table.insert(connections, c)
+			TrackConn(c)
+			return c
+		end
+
+		screenGui.Destroying:Connect(function()
+			uiActive = false
+			running = false
+			runId += 1
+			getgenv().SRT_AutoDupeSodaRunning = false
+			for _, c in ipairs(connections) do
+				pcall(function() c:Disconnect() end)
+			end
+			table.clear(connections)
+		end)
+
+		local mainFrame = Instance.new("Frame")
+		mainFrame.Name = "MainFrame"
+		mainFrame.Size = UDim2.fromOffset(340, 290)
+		mainFrame.Position = UDim2.new(0.5, -170, 0.5, -145)
+		mainFrame.BackgroundColor3 = THEME.bg
+		mainFrame.BorderSizePixel = 0
+		mainFrame.Active = true
+		mainFrame.Parent = screenGui
+		Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
+
+		local mainStroke = Instance.new("UIStroke", mainFrame)
+		mainStroke.Color = THEME.bright
+		mainStroke.Thickness = 1.8
+
+		local topBar = Instance.new("Frame")
+		topBar.Name = "TopBar"
+		topBar.Size = UDim2.new(1, 0, 0, 38)
+		topBar.BackgroundColor3 = THEME.panel
+		topBar.BorderSizePixel = 0
+		topBar.Parent = mainFrame
+		Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
+
+		local titleLabel = Instance.new("TextLabel")
+		titleLabel.Size = UDim2.new(1, -24, 1, 0)
+		titleLabel.Position = UDim2.fromOffset(14, 0)
+		titleLabel.BackgroundTransparency = 1
+		titleLabel.Text = "SRT.gg | Auto Dupe/Sell Soda"
+		titleLabel.TextColor3 = THEME.text
+		titleLabel.Font = Enum.Font.GothamBold
+		titleLabel.TextSize = 13
+		titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+		titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
+		titleLabel.Parent = topBar
+		styleText(titleLabel)
+
+		-- Dragging
+		do
+			local dragging, dragInput, dragStart, startPos
+			topBar.InputBegan:Connect(function(input)
+				if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+					dragging = true
+					dragStart = input.Position
+					startPos = mainFrame.Position
+					input.Changed:Connect(function()
+						if input.UserInputState == Enum.UserInputState.End then
+							dragging = false
+						end
+					end)
+				end
+			end)
+			topBar.InputChanged:Connect(function(input)
+				if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+					dragInput = input
+				end
+			end)
+			trackConn(UserInputService.InputChanged:Connect(function(input)
+				if input == dragInput and dragging then
+					local delta = input.Position - dragStart
+					mainFrame.Position = UDim2.new(
+						startPos.X.Scale,
+						startPos.X.Offset + delta.X,
+						startPos.Y.Scale,
+						startPos.Y.Offset + delta.Y
+					)
+				end
+			end))
+		end
+
+		-- RightShift visibility toggle (no X close button)
+		trackConn(UserInputService.InputBegan:Connect(function(input, gp)
+			if not gp and input.KeyCode == Enum.KeyCode.RightShift and screenGui.Parent then
+				screenGui.Enabled = not screenGui.Enabled
+			end
+		end))
+
+		local body = Instance.new("Frame")
+		body.Size = UDim2.new(1, -24, 1, -50)
+		body.Position = UDim2.fromOffset(12, 44)
+		body.BackgroundTransparency = 1
+		body.Parent = mainFrame
+
+		local dropdownBtn = Instance.new("TextButton")
+		dropdownBtn.Name = "AutoDupeSellPopDropdown"
+		dropdownBtn.Size = UDim2.new(1, 0, 0, 38)
+		dropdownBtn.Position = UDim2.fromOffset(0, 0)
+		dropdownBtn.BackgroundColor3 = THEME.panel
+		dropdownBtn.Text = "auto dupe/sell pop: None v"
+		dropdownBtn.TextColor3 = THEME.text
+		dropdownBtn.Font = Enum.Font.GothamBold
+		dropdownBtn.TextSize = 12
+		dropdownBtn.TextXAlignment = Enum.TextXAlignment.Left
+		dropdownBtn.TextWrapped = true
+		dropdownBtn.Parent = body
+		styleText(dropdownBtn)
+		Instance.new("UICorner", dropdownBtn).CornerRadius = UDim.new(0, 7)
+		local dropStroke = Instance.new("UIStroke", dropdownBtn)
+		dropStroke.Color = THEME.accent
+		dropStroke.Thickness = 1.2
+		local dropPad = Instance.new("UIPadding", dropdownBtn)
+		dropPad.PaddingLeft = UDim.new(0, 10)
+		dropPad.PaddingRight = UDim.new(0, 10)
+
+		local toggleBtn = Instance.new("TextButton")
+		toggleBtn.Name = "AutoDupeSellSodaToggle"
+		toggleBtn.Size = UDim2.new(1, 0, 0, 40)
+		toggleBtn.Position = UDim2.fromOffset(0, 46)
+		toggleBtn.BackgroundColor3 = THEME.btn
+		toggleBtn.Text = "auto dupe/sell soda (OFF)"
+		toggleBtn.TextColor3 = THEME.text
+		toggleBtn.Font = Enum.Font.GothamBold
+		toggleBtn.TextSize = 12
+		toggleBtn.TextWrapped = true
+		toggleBtn.Parent = body
+		styleText(toggleBtn)
+		Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 7)
+		local toggleStroke = Instance.new("UIStroke", toggleBtn)
+		toggleStroke.Color = THEME.accent
+		toggleStroke.Thickness = 1.3
+
+		local infoLabel = Instance.new("TextLabel")
+		infoLabel.Name = "HowToInfoLabel"
+		infoLabel.Size = UDim2.new(1, 0, 0, 104)
+		infoLabel.Position = UDim2.fromOffset(0, 94)
+		infoLabel.BackgroundColor3 = THEME.panel
+		infoLabel.BackgroundTransparency = 0.15
+		infoLabel.Text = "How to use:\n1. First cook and collect soda (don't sell).\n2. Select the pop in auto dupe/sell pop.\n3. Turn on auto dupe/sell soda — it runs continuously and stops at 990k red money."
+		infoLabel.TextColor3 = THEME.muted
+		infoLabel.Font = Enum.Font.GothamMedium
+		infoLabel.TextSize = 11
+		infoLabel.TextXAlignment = Enum.TextXAlignment.Left
+		infoLabel.TextYAlignment = Enum.TextYAlignment.Top
+		infoLabel.TextWrapped = true
+		infoLabel.Parent = body
+		styleText(infoLabel)
+		Instance.new("UICorner", infoLabel).CornerRadius = UDim.new(0, 7)
+		local infoPad = Instance.new("UIPadding", infoLabel)
+		infoPad.PaddingTop = UDim.new(0, 8)
+		infoPad.PaddingBottom = UDim.new(0, 8)
+		infoPad.PaddingLeft = UDim.new(0, 10)
+		infoPad.PaddingRight = UDim.new(0, 10)
+
+		local statusLabel = Instance.new("TextLabel")
+		statusLabel.Name = "StatusLabel"
+		statusLabel.Size = UDim2.new(1, 0, 0, 30)
+		statusLabel.Position = UDim2.new(0, 0, 1, -30)
+		statusLabel.BackgroundColor3 = THEME.panel
+		statusLabel.Text = "Status: Ready"
+		statusLabel.TextColor3 = THEME.muted
+		statusLabel.Font = Enum.Font.GothamMedium
+		statusLabel.TextSize = 11
+		statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+		statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+		statusLabel.Parent = body
+		styleText(statusLabel)
+		Instance.new("UICorner", statusLabel).CornerRadius = UDim.new(0, 7)
+		local statusPad = Instance.new("UIPadding", statusLabel)
+		statusPad.PaddingLeft = UDim.new(0, 8)
+		statusPad.PaddingRight = UDim.new(0, 8)
+
+		local function setStatus(msg)
+			pcall(function()
+				if statusLabel and statusLabel.Parent then
+					statusLabel.Text = "Status: " .. tostring(msg)
+				end
+			end)
+		end
+
+		local dropdownList = Instance.new("ScrollingFrame")
+		dropdownList.Name = "PopDropdownList"
+		dropdownList.Size = UDim2.new(1, 0, 0, 136)
+		dropdownList.Position = UDim2.fromOffset(0, 42)
+		dropdownList.BackgroundColor3 = THEME.bg
+		dropdownList.BorderSizePixel = 0
+		dropdownList.ScrollBarThickness = 4
+		dropdownList.CanvasSize = UDim2.fromOffset(0, 0)
+		dropdownList.Visible = false
+		dropdownList.ZIndex = 30
+		dropdownList.Parent = body
+		Instance.new("UICorner", dropdownList).CornerRadius = UDim.new(0, 7)
+		local listStroke = Instance.new("UIStroke", dropdownList)
+		listStroke.Color = THEME.bright
+		listStroke.Thickness = 1.4
+		local listLayout = Instance.new("UIListLayout", dropdownList)
+		listLayout.Padding = UDim.new(0, 3)
+		listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		local listPad = Instance.new("UIPadding", dropdownList)
+		listPad.PaddingTop = UDim.new(0, 4)
+		listPad.PaddingBottom = UDim.new(0, 4)
+		listPad.PaddingLeft = UDim.new(0, 4)
+		listPad.PaddingRight = UDim.new(0, 4)
+
+		local function updateToggleVisual()
+			if running then
+				toggleBtn.Text = "auto dupe/sell soda (ON)"
+				toggleBtn.BackgroundColor3 = THEME.activeRed
+				toggleStroke.Color = THEME.bright
+			else
+				toggleBtn.Text = "auto dupe/sell soda (OFF)"
+				toggleBtn.BackgroundColor3 = THEME.btn
+				toggleStroke.Color = THEME.accent
+			end
+		end
+
+		local function updateDropdownText()
+			local arrow = dropdownOpen and "^" or "v"
+			local label = selectedPop or "None"
+			dropdownBtn.Text = "auto dupe/sell pop: " .. label .. " " .. arrow
+		end
+
+		local function collectPopOptions()
+			local seen = {}
+			local out = {}
+			local function addName(n)
+				if type(n) == "string" and n ~= "" and not seen[n] then
+					seen[n] = true
+					table.insert(out, n)
+				end
+			end
+
+			local sources = {
+				player:FindFirstChild("Backpack"),
+				player.Character,
+				player:FindFirstChild("InvData")
+			}
+			for _, src in ipairs(sources) do
+				if src then
+					for _, child in ipairs(src:GetChildren()) do
+						local lower = child.Name:lower()
+						if lower:find("soda") or lower:find("pop") or lower:find("cup") or lower:find("cola") or lower:find("drink") or lower:find("fiji") or lower:find("fruit") then
+							addName(child.Name)
+						end
+					end
+				end
+			end
+
+			table.sort(out)
+			return out
+		end
+
+		local function rebuildDropdown()
+			for _, child in ipairs(dropdownList:GetChildren()) do
+				if child:IsA("TextButton") then
+					child:Destroy()
+				end
+			end
+
+			local options = collectPopOptions()
+			local order = 0
+
+			local function addOpt(text, value)
+				order += 1
+				local opt = Instance.new("TextButton")
+				opt.LayoutOrder = order
+				opt.Size = UDim2.new(1, -4, 0, 28)
+				opt.BackgroundColor3 = (value == selectedPop and value ~= nil) and THEME.activeRed or THEME.btn
+				opt.Text = text
+				opt.TextColor3 = THEME.text
+				opt.Font = Enum.Font.GothamMedium
+				opt.TextSize = 11
+				opt.TextXAlignment = Enum.TextXAlignment.Left
+				opt.ZIndex = 31
+				opt.Parent = dropdownList
+				styleText(opt)
+				Instance.new("UICorner", opt).CornerRadius = UDim.new(0, 5)
+				local pad = Instance.new("UIPadding", opt)
+				pad.PaddingLeft = UDim.new(0, 8)
+
+				opt.MouseButton1Click:Connect(function()
+					selectedPop = value
+					dropdownOpen = false
+					dropdownList.Visible = false
+					updateDropdownText()
+					setStatus(value and ("Selected pop: " .. value) or "Cleared pop selection")
+				end)
+			end
+
+			addOpt("None (Clear)", nil)
+			for _, itemName in ipairs(options) do
+				addOpt(itemName, itemName)
+			end
+
+			task.defer(function()
+				if dropdownList.Parent then
+					dropdownList.CanvasSize = UDim2.fromOffset(0, listLayout.AbsoluteContentSize.Y + 10)
+				end
+			end)
+		end
+
+		dropdownBtn.MouseButton1Click:Connect(function()
+			dropdownOpen = not dropdownOpen
+			if dropdownOpen then
+				rebuildDropdown()
+			end
+			dropdownList.Visible = dropdownOpen
+			updateDropdownText()
+		end)
+
+		toggleBtn.MouseButton1Click:Connect(function()
+			if running then
+				running = false
+				runId += 1
+				getgenv().SRT_AutoDupeSodaRunning = false
+				updateToggleVisual()
+				setStatus("Stopped")
+				return
+			end
+
+			if not selectedPop then
+				setStatus("Select a pop in 'auto dupe/sell pop' first")
+				SafeNotify("Select a pop in 'auto dupe/sell pop' first.", 3.5)
+				return
+			end
+
+			running = true
+			runId += 1
+			local myRunId = runId
+			updateToggleVisual()
+			setStatus("Starting: " .. selectedPop)
+
+			task.spawn(function()
+				RunAutoDupeSellSoda(
+					selectedPop,
+					function() return uiActive and _SRT_Active and running and runId == myRunId end,
+					setStatus
+				)
+				if runId == myRunId then
+					running = false
+					updateToggleVisual()
+				end
+			end)
+		end)
+
+		rebuildDropdown()
+		updateDropdownText()
+		updateToggleVisual()
+	end)
+
+	if not ok then
+		SafeNotify("SRT_AutoDupeUI init error: " .. tostring(err), 4)
+	end
+end
+
+local function OpenAutoDupeSellUI()
+	task.spawn(function()
+		if _SRT_Active then
+			LaunchSRTAutoDupeUI()
+		end
+	end)
+end
+
+-- Dedicated Auto Dupe/Sell tab button
+AutoDupeSellSection:Button({
+	Name = "Auto dupe/sell (new inf money)",
+	Callback = function()
+		OpenAutoDupeSellUI()
+	end
+})
+
+-- Auto Dupe / Sell Soda inside Miscellaneous
+MoneySection:Button({
+	Name = "Auto Dupe/Sell Soda",
+	Callback = function()
+		OpenAutoDupeSellUI()
+	end
+})
+
 -- Banking
 do
 	local autoDropEnabled = false
