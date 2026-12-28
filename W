@@ -5074,7 +5074,7 @@ do
 		end
 	})
 	MoneySec:Button({
-		Name = "auto dupe/sell soda\nmust cook soda & collect (no sell)",
+		Name = "Auto dupe/sell soda — must cook soda\nand collect but don't sell",
 		Callback = function()
 			Notify("Starting auto dupe/sell soda in 1s...", 2, "loader")
 			RunAutoDupeSellSoda()
