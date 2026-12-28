@@ -5074,18 +5074,13 @@ do
 		end
 	})
 	MoneySec:Button({
-		Name = "auto dupe/sell soda",
+		Name = "auto dupe/sell soda — must cook soda and collect but don't sell",
 		Callback = function()
 			Notify("Starting auto dupe/sell soda in 1s...", 2, "loader")
 			RunAutoDupeSellSoda()
 		end
 	})
-	MoneySec:Button({
-		Name = "must cook and collect pop don't sell",
-		Callback = function()
-			-- Display-only note under auto dupe/sell soda; intentionally does nothing on click.
-		end
-	})
+	-- Note: once done, leave 1 in safe so you can use it next time.
 
 	local function FreezeCharacter()
 		local char = LocalPlayer.Character; if not char then return end
