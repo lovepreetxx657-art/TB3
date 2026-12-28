@@ -361,7 +361,7 @@ end
 local function unlock()
     if busy then return end
 
-    if input.Text ~= "Love" then
+    if input.Text ~= "New" then
         input.Text = ""
         input.PlaceholderText = "Incorrect key. Try again."
         input.PlaceholderColor3 = Color3.fromRGB(255, 50, 50)
