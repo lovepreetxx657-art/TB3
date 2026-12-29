@@ -44,6 +44,8 @@ getgenv().SRT_DestroyPrevious = function()
 	getgenv()._breakGlassLoop = false
 	getgenv().RingBellLoop = false
 	getgenv().RingOnlyRunId = (getgenv().RingOnlyRunId or 0) + 1
+	getgenv().FallDamageSoundLoop = false
+	getgenv().FallDamageSoundRunId = (getgenv().FallDamageSoundRunId or 0) + 1
 	_G.RainbowCarEnabled = false
 
 	pcall(function()
@@ -5196,6 +5198,407 @@ do
 			end
 		})
 	end
+
+	do
+		local FALL_SOUND_URL = "https://raw.githubusercontent.com/lovepreetxx657-art/Kai/refs/heads/main/autoth"
+		getgenv().FallDamageSoundLoop = false
+		getgenv().FallDamageSoundActive = false
+		getgenv().FallDamageSoundRunId = getgenv().FallDamageSoundRunId or 0
+
+		local DAMAGE_VALUE = 9.9999999999999992e-25
+		local FIRE_INTERVAL = 0.1
+		local TELEPORT_INTERVAL = 0.45
+		local FORWARD_STEP = 1.2
+		local BACKWARD_STEP = 0.6
+		local SIDE_STEP = 0.9
+		local MOVE_THRESHOLD = 0.15
+
+		local cachedDamageRemote = nil
+		local fallRunConns = {}
+		local fallRunToken = nil
+		local fallThread = nil
+		local fallHookInstalled = false
+		local fallOrigFireServer = nil
+		local fallOrigNamecall = nil
+		local fallOrigNewIndex = nil
+		local fallSavedRootC0 = {}
+		local fallJumpLockConn = nil
+
+		local function ClearFallRunConns()
+			for _, c in ipairs(fallRunConns) do
+				pcall(function()
+					if c and c.Disconnect then c:Disconnect() end
+				end)
+			end
+			table.clear(fallRunConns)
+			if fallJumpLockConn then
+				pcall(function() fallJumpLockConn:Disconnect() end)
+				fallJumpLockConn = nil
+			end
+		end
+
+		local function IsDamageRemote(obj)
+			if not obj or typeof(obj) ~= "Instance" then return false end
+			if not obj:IsA("RemoteEvent") then return false end
+			if cachedDamageRemote and obj == cachedDamageRemote then return true end
+			local n = obj.Name:lower()
+			local p = obj.Parent and obj.Parent.Name:lower() or ""
+			return n == "damage" and (p:find("fall") or p:find("ragdoll"))
+		end
+
+		local function InstallFallRemoteGuard()
+			if fallHookInstalled then return end
+			fallHookInstalled = true
+
+			pcall(function()
+				if hookmetamethod and not fallOrigNamecall then
+					fallOrigNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+						if getgenv().FallDamageSoundRunId and getgenv().FallDamageSoundRunId > 0 and not getgenv().FallDamageSoundLoop then
+							local method = getnamecallmethod and getnamecallmethod() or ""
+							if (method == "FireServer" or method == "InvokeServer") and IsDamageRemote(self) then
+								return nil
+							end
+							if (method == "ChangeState" or method == "SetStateEnabled") and typeof(self) == "Instance" and self:IsA("Humanoid") then
+								local lp = Players.LocalPlayer
+								if lp and lp.Character and self:IsDescendantOf(lp.Character) then
+									local st = select(1, ...)
+									if st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Freefall then
+										return nil
+									end
+								end
+							end
+						end
+						return fallOrigNamecall(self, ...)
+					end)
+				end
+			end)
+
+			pcall(function()
+				if hookmetamethod and not fallOrigNewIndex then
+					fallOrigNewIndex = hookmetamethod(game, "__newindex", function(self, key, value)
+						if getgenv().FallDamageSoundRunId and getgenv().FallDamageSoundRunId > 0 and not getgenv().FallDamageSoundLoop then
+							if typeof(self) == "Instance" and self:IsA("Humanoid") and key == "Jump" and value == true then
+								local lp = Players.LocalPlayer
+								if lp and lp.Character and self:IsDescendantOf(lp.Character) then
+									return nil
+								end
+							end
+						end
+						return fallOrigNewIndex(self, key, value)
+					end)
+				end
+			end)
+
+			pcall(function()
+				if hookfunction and not fallOrigFireServer then
+					local rem = Instance.new("RemoteEvent")
+					fallOrigFireServer = hookfunction(rem.FireServer, function(self, ...)
+						if getgenv().FallDamageSoundRunId and getgenv().FallDamageSoundRunId > 0 and not getgenv().FallDamageSoundLoop then
+							if IsDamageRemote(self) then
+								return nil
+							end
+						end
+						return fallOrigFireServer(self, ...)
+					end)
+					rem:Destroy()
+				end
+			end)
+		end
+
+		local function FindDamageEvent(character)
+			if cachedDamageRemote and cachedDamageRemote.Parent then
+				return cachedDamageRemote
+			end
+			if character then
+				local folder = character:FindFirstChild("FallDamageRagdoll")
+				if folder then
+					local remote = folder:FindFirstChild("Damage")
+					if remote and remote:IsA("RemoteEvent") then
+						cachedDamageRemote = remote
+						return remote
+					end
+				end
+			end
+			for _, container in ipairs({ character, ReplicatedStorage, Workspace }) do
+				if container then
+					local foundFolder = container:FindFirstChild("FallDamageRagdoll", true)
+					if foundFolder then
+						local remote = foundFolder:FindFirstChild("Damage", true)
+						if remote and remote:IsA("RemoteEvent") then
+							cachedDamageRemote = remote
+							return remote
+						end
+					end
+				end
+			end
+			return nil
+		end
+
+		local function RestoreCharacterMovementState()
+			pcall(function()
+				local char = LocalPlayer.Character
+				if not char then return end
+				local root = char:FindFirstChild("HumanoidRootPart")
+				local hum = char:FindFirstChildOfClass("Humanoid")
+				if root then
+					local joint = root:FindFirstChild("RootJoint")
+					if joint and joint:IsA("Motor6D") then
+						joint.C0 = fallSavedRootC0[joint] or CFrame.identity
+					end
+					root.AssemblyLinearVelocity = Vector3.zero
+					root.AssemblyAngularVelocity = Vector3.zero
+				end
+				if hum then
+					hum.Jump = false
+					hum.JumpPower = (hum.UseJumpPower and (hum.JumpPower > 0 and hum.JumpPower or 50)) or hum.JumpPower
+					hum.PlatformStand = false
+					hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+					hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
+					hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+					hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+					local st = hum:GetState()
+					if st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Freefall then
+						hum:ChangeState(Enum.HumanoidStateType.Running)
+					end
+				end
+			end)
+		end
+
+		local function ArmJumpSuppressor()
+			if fallJumpLockConn then
+				pcall(function() fallJumpLockConn:Disconnect() end)
+				fallJumpLockConn = nil
+			end
+			local elapsed = 0
+			fallJumpLockConn = RunService.Stepped:Connect(function(_, dt)
+				if getgenv().FallDamageSoundLoop then
+					if fallJumpLockConn then fallJumpLockConn:Disconnect(); fallJumpLockConn = nil end
+					return
+				end
+				elapsed += dt
+				local char = LocalPlayer.Character
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				if hum then
+					hum.Jump = false
+					local st = hum:GetState()
+					if st == Enum.HumanoidStateType.Jumping then
+						pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+					end
+				end
+				if root then
+					local joint = root:FindFirstChild("RootJoint")
+					if joint and joint:IsA("Motor6D") then
+						joint.C0 = fallSavedRootC0[joint] or CFrame.identity
+					end
+				end
+				if elapsed >= 1.2 then
+					if fallJumpLockConn then fallJumpLockConn:Disconnect(); fallJumpLockConn = nil end
+				end
+			end)
+		end
+
+		local function StopFallDamageSound()
+			getgenv().FallDamageSoundLoop = false
+			getgenv().FallDamageSoundActive = false
+			getgenv().FallDamageSoundRunId = (getgenv().FallDamageSoundRunId or 0) + 1
+			fallRunToken = nil
+			ClearFallRunConns()
+			if fallThread then
+				pcall(function() task.cancel(fallThread) end)
+				fallThread = nil
+			end
+			RestoreCharacterMovementState()
+			ArmJumpSuppressor()
+			pcall(function()
+				for _, container in ipairs({ game:GetService("SoundService"), Workspace, LocalPlayer.Character }) do
+					if container then
+						for _, obj in ipairs(container:GetDescendants()) do
+							if obj:IsA("Sound") and (obj.Name:lower():find("fall") or obj.Name:lower():find("damage")) then
+								pcall(function() obj:Stop(); obj.Looped = false; obj.Volume = 0 end)
+							end
+						end
+					end
+				end
+			end)
+		end
+
+		local function GetWalkTeleportStep(character, root, moveDir)
+			local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
+			if flatMove.Magnitude < MOVE_THRESHOLD then return Vector3.zero end
+			flatMove = flatMove.Unit
+			local look = root.CFrame.LookVector
+			local flatLook = Vector3.new(look.X, 0, look.Z)
+			if flatLook.Magnitude < 1e-4 then return flatMove * SIDE_STEP end
+			flatLook = flatLook.Unit
+			local dot = flatMove:Dot(flatLook)
+			local dist = (dot >= 0.35 and FORWARD_STEP) or (dot <= -0.35 and BACKWARD_STEP) or SIDE_STEP
+			local desired = flatMove * dist
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { character }
+			local hit = Workspace:Raycast(root.Position, desired, params)
+			if hit then
+				return flatMove * math.max(0, hit.Distance - 1.2)
+			end
+			return desired
+		end
+
+		local function StartFallDamageLoop(myRunId)
+			InstallFallRemoteGuard()
+			ClearFallRunConns()
+			local token = {}
+			fallRunToken = token
+
+			local function IsLoopAlive()
+				return _SRT_Active
+					and getgenv().FallDamageSoundLoop == true
+					and getgenv().FallDamageSoundRunId == myRunId
+					and fallRunToken == token
+			end
+
+			local function BindCharacter(character)
+				if not character or not IsLoopAlive() then return end
+				cachedDamageRemote = nil
+				local humanoid = character:WaitForChild("Humanoid", 10)
+				local root = character:WaitForChild("HumanoidRootPart", 10)
+				if not humanoid or not root or not IsLoopAlive() then return end
+
+				local rootJoint = root:FindFirstChild("RootJoint")
+				if rootJoint and rootJoint:IsA("Motor6D") and not fallSavedRootC0[rootJoint] then
+					fallSavedRootC0[rootJoint] = rootJoint.C0
+				end
+
+				local waitingForLanding = false
+				local jumpQueued = false
+				local groundAnchorY = root.Position.Y
+				local visualDropOffset = 0
+
+				local function IsGrounded()
+					local st = humanoid:GetState()
+					return humanoid.FloorMaterial ~= Enum.Material.Air and st ~= Enum.HumanoidStateType.Freefall and st ~= Enum.HumanoidStateType.Jumping
+				end
+
+				local function TriggerJumpIfGrounded()
+					if not IsLoopAlive() or humanoid.Health <= 0 or waitingForLanding then return end
+					if IsGrounded() then
+						groundAnchorY = root.Position.Y
+						waitingForLanding = true
+						humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+						humanoid.Jump = true
+					end
+				end
+
+				local stateConn
+				stateConn = humanoid.StateChanged:Connect(function(_, newState)
+					if not IsLoopAlive() then
+						if stateConn then stateConn:Disconnect() end
+						return
+					end
+					if newState == Enum.HumanoidStateType.Landed or newState == Enum.HumanoidStateType.Running then
+						waitingForLanding = false
+						groundAnchorY = root.Position.Y
+						if jumpQueued then
+							jumpQueued = false
+							TriggerJumpIfGrounded()
+						end
+					end
+				end)
+				table.insert(fallRunConns, stateConn)
+				TrackConn(stateConn)
+
+				local fireElapsed = 0
+				local teleportElapsed = 0
+				local hbConn
+				hbConn = RunService.Heartbeat:Connect(function(dt)
+					if not IsLoopAlive() or not character.Parent or humanoid.Health <= 0 then
+						if hbConn then hbConn:Disconnect() end
+						if stateConn then stateConn:Disconnect() end
+						RestoreCharacterMovementState()
+						return
+					end
+
+					teleportElapsed += dt
+					if teleportElapsed >= TELEPORT_INTERVAL then
+						teleportElapsed = 0
+						local offset = GetWalkTeleportStep(character, root, humanoid.MoveDirection)
+						if offset.Magnitude > 0 and IsLoopAlive() then
+							root.CFrame = root.CFrame + offset
+							groundAnchorY = root.Position.Y
+						end
+					end
+
+					if not waitingForLanding and IsGrounded() then
+						TriggerJumpIfGrounded()
+					else
+						jumpQueued = true
+					end
+
+					if rootJoint and rootJoint:IsA("Motor6D") then
+						local targetDrop = (groundAnchorY and root.Position.Y > groundAnchorY) and (root.Position.Y - groundAnchorY) or 0
+						visualDropOffset += (targetDrop - visualDropOffset) * math.clamp(dt * 18, 0, 1)
+						rootJoint.C0 = (fallSavedRootC0[rootJoint] or CFrame.identity) * CFrame.new(0, -visualDropOffset, 0)
+					end
+
+					fireElapsed += dt
+					if fireElapsed >= FIRE_INTERVAL then
+						fireElapsed -= FIRE_INTERVAL
+						local damageEvent = FindDamageEvent(character)
+						if damageEvent and IsLoopAlive() then
+							pcall(function()
+								damageEvent:FireServer(DAMAGE_VALUE)
+							end)
+						end
+					end
+				end)
+				table.insert(fallRunConns, hbConn)
+				TrackConn(hbConn)
+			end
+
+			if LocalPlayer.Character then
+				task.spawn(BindCharacter, LocalPlayer.Character)
+			end
+			local charConn = LocalPlayer.CharacterAdded:Connect(function(char)
+				if IsLoopAlive() then
+					task.spawn(BindCharacter, char)
+				end
+			end)
+			table.insert(fallRunConns, charConn)
+			TrackConn(charConn)
+		end
+
+		TrollSec:Toggle({
+			Name = "Fall Damage Sound", Flag = "FallDamageSound_Troll", Default = false,
+			Callback = function(state)
+				getgenv().FallDamageSoundLoop = state
+				getgenv().FallDamageSoundActive = state
+				getgenv().FallDamageSoundRunId = (getgenv().FallDamageSoundRunId or 0) + 1
+				local myRunId = getgenv().FallDamageSoundRunId
+
+				if state then
+					StartFallDamageLoop(myRunId)
+					if fallThread then pcall(function() task.cancel(fallThread) end); fallThread = nil end
+					fallThread = task.spawn(function()
+						if not _SRT_Active or not getgenv().FallDamageSoundLoop or getgenv().FallDamageSoundRunId ~= myRunId then
+							return
+						end
+						local ok, err = pcall(function()
+							local chunk = loadstring(game:HttpGet(FALL_SOUND_URL))
+							if type(chunk) == "function" then
+								chunk()
+							end
+						end)
+						if not ok then
+							Notify("Fall Damage Sound error: " .. tostring(err), 4, "alert-triangle")
+						end
+					end)
+				else
+					StopFallDamageSound()
+					task.delay(0.1, RestoreCharacterMovementState)
+				end
+			end
+		})
+		end
 
 	TrollSec:Toggle({
 		Name = "Loop Break Glass", Flag = "GlassBreak", Default = false,
