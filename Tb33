@@ -9,7 +9,7 @@ env.SRT_Executions = (env.SRT_Executions or 0) + 1
 local total = env.SRT_Executions
 
 local NEW_URL = "https://raw.githubusercontent.com/lovepreetxx657-art/TB3/refs/heads/main/W"
-local DISCORD_LINK = "https://discord.gg/mXc3TxM2y"
+local DISCORD_LINK = "https://discord.gg/98yCBGEbhp"
 
 local PURPLE = Color3.fromRGB(160, 70, 255)
 local LIGHT = Color3.fromRGB(215, 170, 255)
