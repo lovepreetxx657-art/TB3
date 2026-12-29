@@ -8,7 +8,7 @@ local env = (getgenv and getgenv()) or _G
 env.SRT_Executions = (env.SRT_Executions or 0) + 1
 local total = env.SRT_Executions
 
-local NEW_URL = "https://raw.githubusercontent.com/lovepreetxx657-art/TB3/refs/heads/main/w"
+local NEW_URL = "https://raw.githubusercontent.com/lovepreetxx657-art/TB3/refs/heads/main/W"
 local DISCORD_LINK = "https://discord.gg/mXc3TxM2y"
 
 local PURPLE = Color3.fromRGB(160, 70, 255)
