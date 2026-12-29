@@ -88,7 +88,7 @@ getgenv().SRT_DestroyPrevious = function()
 	table.clear(_SRT_Instances)
 end
 
-local DISCORD_INVITE = "https://discord.gg/mXc3TxM2y"
+local DISCORD_INVITE = "https://discord.gg/98yCBGEbhp"
 local function CopyDiscordLink(notifyUser)
 	local copied = false
 	if setclipboard then
