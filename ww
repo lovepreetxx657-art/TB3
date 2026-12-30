@@ -1,10 +1,9 @@
--- Client / Executor LocalScript (Server Hop Disabled + 120s Bread/Construction Cycle + Min 3 Bread Restock)
-
 local Players = cloneref and cloneref(game:GetService("Players")) or game:GetService("Players")
 local Workspace = cloneref and cloneref(game:GetService("Workspace")) or game:GetService("Workspace")
 local UserInputService = cloneref and cloneref(game:GetService("UserInputService")) or game:GetService("UserInputService")
 local ReplicatedStorage = cloneref and cloneref(game:GetService("ReplicatedStorage")) or game:GetService("ReplicatedStorage")
 local ProximityPromptService = cloneref and cloneref(game:GetService("ProximityPromptService")) or game:GetService("ProximityPromptService")
+local CoreGui = cloneref and cloneref(game:GetService("CoreGui")) or game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -12,10 +11,31 @@ local LPH_NO_VIRTUALIZE = LPH_NO_VIRTUALIZE or function(fn)
 	return fn
 end
 
+local function GetEnv()
+	return (type(getgenv) == "function" and getgenv()) or _G
+end
+
+-- CLEANUP PREVIOUS INSTANCE ON RE-EXECUTION
+do
+	local env = GetEnv()
+	if type(env.SRT_AutoFarmCleanup) == "function" then
+		pcall(env.SRT_AutoFarmCleanup)
+	end
+	if type(env.SRT_MoneyTrackerCleanup) == "function" then
+		pcall(env.SRT_MoneyTrackerCleanup)
+	end
+	if type(env.SRT_IceBoxStop) == "function" then
+		pcall(env.SRT_IceBoxStop)
+	end
+end
+
 local running = true
 local runId = 1
 local constructionRunId = 0
 local breadCycleToken = 0
+local constructionDisabled = false
+local runtimeConns = {}
+local scriptStartClock = os.clock()
 
 -- COORDINATES
 
@@ -26,6 +46,7 @@ local THIRD_COLLECT = CFrame.new(-725, 278, -819)
 local FOURTH = CFrame.new(-796, 271, 1422)
 local FOURTH_COLLECT = CFrame.new(-796, 271, 1428)
 local FINAL = CFrame.new(-205, 240, 1269)
+local CONSTRUCTION_FALLBACK_CF = CFrame.new(-704, 278, -795)
 
 -- TIMING & COUNTS
 
@@ -50,6 +71,16 @@ local BREAD_CYCLE_SECONDS = 120
 local MIN_BREAD_COUNT = 3
 local RESTOCK_FIRE_DELAY = 0.08
 local RESTOCK_MAX_ATTEMPTS = 200
+local WALL_PROMPT_DELAY = 0.005
+local WALL_FIRE_WINDOW = 2.2
+local POST_BREAD_RETURN_WAIT = 0.5
+local WOOD_START_WAIT = 0.4
+
+-- MONEY THRESHOLDS & STALL CHECK
+
+local SOFT_CAP = 990000
+local HARD_CAP = 1600000
+local STALL_CHECK_SECONDS = 10.0
 
 -- BREAD SOURCE MEMORY
 
@@ -66,16 +97,347 @@ local HOP_MAX_ATTEMPTS = 6
 
 local DEV_SKIP_PROMPTS = false
 
-local function GetEnv()
-	return (type(getgenv) == "function" and getgenv()) or _G
+local function FormatRuntime(seconds: number): string
+	local total = math.max(0, math.floor(seconds))
+	if total < 60 then
+		return tostring(total) .. " seconds"
+	end
+	local mins = math.floor(total / 60)
+	local secs = total % 60
+	if mins < 60 then
+		return string.format("%dm %ds", mins, secs)
+	end
+	local hrs = math.floor(mins / 60)
+	mins = mins % 60
+	return string.format("%dh %dm %ds", hrs, mins, secs)
+end
+
+local function GetRuntimeSeconds(): number
+	return math.max(0, os.clock() - scriptStartClock)
 end
 
 local function SetStatus(value: string)
-	print("[AutoFarm] Status:", value)
+	print("[AutoFarm] Status:", value, "| Runtime:", FormatRuntime(GetRuntimeSeconds()))
 end
 
 local function LogConstruction(msg: string)
-	print("[ConstructionAF] " .. tostring(msg))
+	print("[ConstructionAF] " .. tostring(msg), "| Runtime:", FormatRuntime(GetRuntimeSeconds()))
+end
+
+local function StopConstructionAutoFarm()
+	constructionRunId += 1
+	local env = GetEnv()
+	env.SwimMethod = false
+end
+
+local function StopAll()
+	running = false
+	runId += 1
+	constructionRunId += 1
+	breadCycleToken += 1
+	local env = GetEnv()
+	env.SwimMethod = false
+	if type(env.SRT_IceBoxStop) == "function" then
+		pcall(env.SRT_IceBoxStop)
+	end
+	for _, conn in ipairs(runtimeConns) do
+		pcall(function() conn:Disconnect() end)
+	end
+	table.clear(runtimeConns)
+end
+
+-- MONEY HELPERS
+
+local function GetStoredValue(name: string): number?
+	local stored = LocalPlayer:FindFirstChild("stored")
+	if not stored then return nil end
+	local obj = stored:FindFirstChild(name)
+	if not obj then return nil end
+	return tonumber(obj.Value)
+end
+
+local function GetWalletMoney(): number?
+	return GetStoredValue("Money")
+end
+
+local function GetFilthyMoney(): number?
+	return GetStoredValue("FilthyStack")
+end
+
+-- DRAGGABLE GAINED / ETA / RUNTIME POPUP UI
+
+local function StartMoneyTrackerUI()
+	local env = GetEnv()
+
+	local function formatDelta(delta: number): string
+		local sign = delta >= 0 and "+" or "-"
+		local absNum = math.floor(math.abs(delta))
+		local str = tostring(absNum):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+		return sign .. "$" .. str
+	end
+
+	local function formatRate(perMin: number): string
+		local sign = perMin >= 0 and "+" or "-"
+		local absNum = math.floor(math.abs(perMin))
+		local str = tostring(absNum):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+		return sign .. "$" .. str .. "/m"
+	end
+
+	local function formatEta(currentWallet: number?, perMin: number, target: number): string
+		if currentWallet == nil then return "N/A" end
+		local remaining = target - currentWallet
+		if remaining <= 0 then
+			return "DONE"
+		end
+		if perMin <= 0 then
+			return "INF"
+		end
+		local mins = remaining / perMin
+		if mins >= 999 then
+			return "999+m"
+		end
+		return string.format("%.1fm", mins)
+	end
+
+	local function mountGui(targetParent: Instance?): ScreenGui?
+		if not targetParent then return nil end
+		local old = targetParent:FindFirstChild("MoneyPopupUI")
+		if old then
+			pcall(function() old:Destroy() end)
+		end
+
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "MoneyPopupUI"
+		gui.ResetOnSpawn = false
+		gui.DisplayOrder = 999999
+		gui.IgnoreGuiInset = true
+
+		local okParent = pcall(function()
+			gui.Parent = targetParent
+		end)
+		if not okParent or gui.Parent ~= targetParent then
+			pcall(function() gui:Destroy() end)
+			return nil
+		end
+		return gui
+	end
+
+	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 10)
+	local screenGui = mountGui(playerGui)
+	if not screenGui then
+		local coreOk, coreParent = pcall(function() return CoreGui end)
+		if coreOk and coreParent then
+			screenGui = mountGui(coreParent)
+		end
+	end
+	if not screenGui then
+		warn("[MoneyUI] Failed to parent MoneyPopupUI")
+		return
+	end
+
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(0, 218, 0, 148)
+	frame.Position = UDim2.new(0.5, -109, 0.14, 0)
+	frame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+	frame.BorderSizePixel = 0
+	frame.Active = true
+	frame.Parent = screenGui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 7)
+	corner.Parent = frame
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(65, 65, 80)
+	stroke.Thickness = 1.2
+	stroke.Parent = frame
+
+	local dragging = false
+	local dragInput, dragStart, startPos
+
+	frame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	frame.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	local dragConn = UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			local delta = input.Position - dragStart
+			frame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -30, 0, 20)
+	title.Position = UDim2.new(0, 8, 0, 3)
+	title.BackgroundTransparency = 1
+	title.Text = "GAINED"
+	title.TextColor3 = Color3.fromRGB(235, 235, 245)
+	title.TextSize = 12
+	title.Font = Enum.Font.GothamBold
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = frame
+
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Size = UDim2.new(0, 18, 0, 18)
+	closeBtn.Position = UDim2.new(1, -22, 0, 4)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+	closeBtn.Text = "X"
+	closeBtn.TextColor3 = Color3.fromRGB(255, 110, 110)
+	closeBtn.TextSize = 11
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.Parent = frame
+
+	local closeCorner = Instance.new("UICorner")
+	closeCorner.CornerRadius = UDim.new(0, 4)
+	closeCorner.Parent = closeBtn
+
+	local filthyLabel = Instance.new("TextLabel")
+	filthyLabel.Size = UDim2.new(1, -16, 0, 18)
+	filthyLabel.Position = UDim2.new(0, 8, 0, 24)
+	filthyLabel.BackgroundTransparency = 1
+	filthyLabel.Text = "Filthy: +$0"
+	filthyLabel.TextColor3 = Color3.fromRGB(155, 220, 165)
+	filthyLabel.TextSize = 12
+	filthyLabel.Font = Enum.Font.GothamMedium
+	filthyLabel.TextXAlignment = Enum.TextXAlignment.Left
+	filthyLabel.Parent = frame
+
+	local walletLabel = Instance.new("TextLabel")
+	walletLabel.Size = UDim2.new(1, -16, 0, 18)
+	walletLabel.Position = UDim2.new(0, 8, 0, 42)
+	walletLabel.BackgroundTransparency = 1
+	walletLabel.Text = "Wallet: +$0"
+	walletLabel.TextColor3 = Color3.fromRGB(100, 255, 145)
+	walletLabel.TextSize = 12
+	walletLabel.Font = Enum.Font.GothamMedium
+	walletLabel.TextXAlignment = Enum.TextXAlignment.Left
+	walletLabel.Parent = frame
+
+	local rateLabel = Instance.new("TextLabel")
+	rateLabel.Size = UDim2.new(1, -16, 0, 18)
+	rateLabel.Position = UDim2.new(0, 8, 0, 60)
+	rateLabel.BackgroundTransparency = 1
+	rateLabel.Text = "Est: +$0/m"
+	rateLabel.TextColor3 = Color3.fromRGB(120, 215, 255)
+	rateLabel.TextSize = 12
+	rateLabel.Font = Enum.Font.GothamBold
+	rateLabel.TextXAlignment = Enum.TextXAlignment.Left
+	rateLabel.Parent = frame
+
+	local eta990Label = Instance.new("TextLabel")
+	eta990Label.Size = UDim2.new(1, -16, 0, 18)
+	eta990Label.Position = UDim2.new(0, 8, 0, 80)
+	eta990Label.BackgroundTransparency = 1
+	eta990Label.Text = "990k: INF"
+	eta990Label.TextColor3 = Color3.fromRGB(255, 225, 130)
+	eta990Label.TextSize = 12
+	eta990Label.Font = Enum.Font.GothamMedium
+	eta990Label.TextXAlignment = Enum.TextXAlignment.Left
+	eta990Label.Parent = frame
+
+	local eta16mLabel = Instance.new("TextLabel")
+	eta16mLabel.Size = UDim2.new(1, -16, 0, 18)
+	eta16mLabel.Position = UDim2.new(0, 8, 0, 99)
+	eta16mLabel.BackgroundTransparency = 1
+	eta16mLabel.Text = "1.6M: INF"
+	eta16mLabel.TextColor3 = Color3.fromRGB(255, 190, 120)
+	eta16mLabel.TextSize = 12
+	eta16mLabel.Font = Enum.Font.GothamMedium
+	eta16mLabel.TextXAlignment = Enum.TextXAlignment.Left
+	eta16mLabel.Parent = frame
+
+	local runtimeLabel = Instance.new("TextLabel")
+	runtimeLabel.Size = UDim2.new(1, -16, 0, 18)
+	runtimeLabel.Position = UDim2.new(0, 8, 0, 120)
+	runtimeLabel.BackgroundTransparency = 1
+	runtimeLabel.Text = "Runtime: 0 seconds"
+	runtimeLabel.TextColor3 = Color3.fromRGB(190, 195, 215)
+	runtimeLabel.TextSize = 12
+	runtimeLabel.Font = Enum.Font.GothamMedium
+	runtimeLabel.TextXAlignment = Enum.TextXAlignment.Left
+	runtimeLabel.Parent = frame
+
+	local startFilthy = GetFilthyMoney()
+	local startWallet = GetWalletMoney()
+	local startTime = os.clock()
+	local alive = true
+
+	local function cleanupUI()
+		alive = false
+		if dragConn then
+			pcall(function() dragConn:Disconnect() end)
+			dragConn = nil
+		end
+		if screenGui and screenGui.Parent then
+			pcall(function() screenGui:Destroy() end)
+		end
+	end
+
+	env.SRT_MoneyTrackerCleanup = cleanupUI
+	closeBtn.MouseButton1Click:Connect(cleanupUI)
+
+	task.spawn(function()
+		while alive and running do
+			local curFilthy = GetFilthyMoney()
+			local curWallet = GetWalletMoney()
+
+			if startFilthy == nil and curFilthy ~= nil then startFilthy = curFilthy end
+			if startWallet == nil and curWallet ~= nil then
+				startWallet = curWallet
+				startTime = os.clock()
+			end
+
+			if curFilthy ~= nil and startFilthy ~= nil then
+				local dFilthy = curFilthy - startFilthy
+				filthyLabel.Text = "Filthy: " .. formatDelta(dFilthy)
+				filthyLabel.TextColor3 = dFilthy >= 0 and Color3.fromRGB(155, 220, 165) or Color3.fromRGB(255, 120, 120)
+			else
+				filthyLabel.Text = "Filthy: N/A"
+			end
+
+			local perMin = 0
+			if curWallet ~= nil and startWallet ~= nil then
+				local dWallet = curWallet - startWallet
+				walletLabel.Text = "Wallet: " .. formatDelta(dWallet)
+				walletLabel.TextColor3 = dWallet >= 0 and Color3.fromRGB(100, 255, 145) or Color3.fromRGB(255, 120, 120)
+
+				local elapsed = math.max(os.clock() - startTime, 0.001)
+				perMin = (dWallet / elapsed) * 60
+				rateLabel.Text = "Est: " .. formatRate(perMin)
+				rateLabel.TextColor3 = perMin >= 0 and Color3.fromRGB(120, 215, 255) or Color3.fromRGB(255, 140, 140)
+			else
+				walletLabel.Text = "Wallet: N/A"
+				rateLabel.Text = "Est: N/A"
+			end
+
+			eta990Label.Text = "990k: " .. formatEta(curWallet, perMin, SOFT_CAP)
+			eta16mLabel.Text = "1.6M: " .. formatEta(curWallet, perMin, HARD_CAP)
+			runtimeLabel.Text = "Runtime: " .. FormatRuntime(GetRuntimeSeconds())
+
+			task.wait(1)
+		end
+		cleanupUI()
+	end)
 end
 
 -- INCORRECT WALL EVENT WATCHER (ReplicatedStorage.server)
@@ -103,7 +465,7 @@ do
 
 			if serverEvent and serverEvent:IsA("RemoteEvent") then
 				serverEvent.OnClientEvent:Connect(function(kind, message)
-					if kind == "alert" and type(message) == "string" and string.find(message, "Incorrect wall!", 1, true) then
+					if running and kind == "alert" and type(message) == "string" and string.find(message, "Incorrect wall!", 1, true) then
 						warn("[AutoFarm] Incorrect wall! detected -> skipping to next coordinate")
 						HitIncorrectWall()
 					end
@@ -114,7 +476,6 @@ do
 end
 
 local function HopToDifferentServer()
-	-- Server hopping disabled
 	return
 end
 
@@ -147,10 +508,7 @@ local function TeleportToCFrame(targetCF: CFrame, timeout: number?, waitAfter: n
 	env.SRT_IceBoxStop = cleanup
 	stopConn = UserInputService.InputBegan:Connect(function(input, gp)
 		if not gp and input.KeyCode == Enum.KeyCode.P then
-			running = false
-			runId += 1
-			constructionRunId += 1
-			breadCycleToken += 1
+			StopAll()
 			cleanup()
 		end
 	end)
@@ -388,18 +746,19 @@ local firePromptFn = (typeof(fireproximityprompt) == "function") and fireproximi
 	or nil
 
 local function TriggerPromptDirect(prompt: ProximityPrompt)
+	if not prompt or not prompt.Parent then
+		return
+	end
+	prompt.HoldDuration = 0
 	if firePromptFn then
 		pcall(firePromptFn, prompt)
 		return
 	end
 
-	local prevHold = prompt.HoldDuration
-	prompt.HoldDuration = 0
 	pcall(function()
 		ProximityPromptService:InputHoldBegin(prompt)
 		ProximityPromptService:InputHoldEnd(prompt)
 	end)
-	prompt.HoldDuration = prevHold
 end
 
 local function FireNearestPromptDirect(
@@ -693,7 +1052,7 @@ local function FinishFarm(id: number)
 	return ok
 end
 
--- CONSTRUCTION AUTOFARM (runs during the 120s timer)
+-- CONSTRUCTION AUTOFARM (Start Job -> Grab PlyWood -> Teleport -> Fire @ 0.005s until placed)
 
 local function FindPrompt(container)
 	if not container then return nil end
@@ -740,6 +1099,25 @@ local function RefreshConstructionCache()
 	return walls, startPrompt, grabPrompt, true
 end
 
+local function GetConstructionWoodCF()
+	local _, _, grabPrompt = RefreshConstructionCache()
+	local grabPart = grabPrompt and GetPromptAnchorPart(grabPrompt)
+	if grabPart then
+		return grabPart.CFrame * CFrame.new(0, 3, 0), grabPrompt
+	end
+	return CONSTRUCTION_FALLBACK_CF, grabPrompt
+end
+
+local function TeleportToConstructionWood(id: number, waitAfter: number?)
+	if not Check(id) then
+		return false, nil
+	end
+	local woodCF, grabPrompt = GetConstructionWoodCF()
+	SetStatus("Returning to Construction wood location")
+	local ok = TeleportToCFrame(woodCF, 1.5, waitAfter or POST_BREAD_RETURN_WAIT)
+	return ok, grabPrompt
+end
+
 local function GetFreeConstructionWall(walls, skipSet, hrp)
 	local bestPart, bestPrompt, bestDist = nil, nil, math.huge
 	for _, entry in ipairs(walls) do
@@ -759,6 +1137,28 @@ local function GetFreeConstructionWall(walls, skipSet, hrp)
 	return bestPart, bestPrompt
 end
 
+local function FindPlyWood(char, backpack)
+	local tool = (char and char:FindFirstChild("PlyWood")) or (backpack and backpack:FindFirstChild("PlyWood"))
+	if tool then
+		return tool
+	end
+	if char then
+		for _, item in ipairs(char:GetChildren()) do
+			if type(item.Name) == "string" and string.lower(item.Name) == "plywood" then
+				return item
+			end
+		end
+	end
+	if backpack then
+		for _, item in ipairs(backpack:GetChildren()) do
+			if type(item.Name) == "string" and string.lower(item.Name) == "plywood" then
+				return item
+			end
+		end
+	end
+	return nil
+end
+
 local function EnsureFarmConfig()
 	local env = GetEnv()
 	_SRT_Active = true
@@ -769,13 +1169,10 @@ local function EnsureFarmConfig()
 	Config.TheBronx.Farms.FarmConstructionJob = true
 end
 
-local function StopConstructionAutoFarm()
-	constructionRunId += 1
-	local env = GetEnv()
-	env.SwimMethod = false
-end
-
 local function StartConstructionAutoFarm()
+	if constructionDisabled then
+		return
+	end
 	EnsureFarmConfig()
 	constructionRunId += 1
 	local myRunId = constructionRunId
@@ -789,15 +1186,66 @@ local function StartConstructionAutoFarm()
 			local startAttempts = 0
 			local failedWalls = {}
 			local failedResetAt = os.clock()
+			local woodReady = false
+			local woodConns = {}
 
-			while running and constructionRunId == myRunId do
+			local function isPlyWoodName(name)
+				return type(name) == "string" and string.lower(name) == "plywood"
+			end
+
+			local function onWoodAdded(inst)
+				if inst and isPlyWoodName(inst.Name) then
+					woodReady = true
+				end
+			end
+
+			local function bindWoodWatchers()
+				for _, c in ipairs(woodConns) do
+					pcall(function() c:Disconnect() end)
+				end
+				table.clear(woodConns)
+
+				local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+				if bp then
+					table.insert(woodConns, bp.ChildAdded:Connect(onWoodAdded))
+				end
+				local ch = LocalPlayer.Character
+				if ch then
+					table.insert(woodConns, ch.ChildAdded:Connect(onWoodAdded))
+				end
+			end
+
+			bindWoodWatchers()
+			local charAddedConn = LocalPlayer.CharacterAdded:Connect(function()
+				task.defer(bindWoodWatchers)
+			end)
+
+			local function ensureEquipped(woodTool, char, hum, backpack)
+				local current = FindPlyWood(char, backpack) or woodTool
+				if not current or not current.Parent then
+					return nil
+				end
+				if current.Parent ~= char then
+					pcall(function() hum:EquipTool(current) end)
+					local deadline = os.clock() + 0.25
+					while os.clock() < deadline do
+						if current.Parent == char then
+							break
+						end
+						task.wait(0.02)
+					end
+				end
+				return current
+			end
+
+			while running and not constructionDisabled and constructionRunId == myRunId do
 				local now = os.clock()
 				if (now - lastRefresh) > 4 or (#walls == 0 and not startPrompt and not grabPrompt) then
 					walls, startPrompt, grabPrompt = RefreshConstructionCache()
 					lastRefresh = now
 				end
 
-				if (now - failedResetAt) > 3.5 then
+				if (now - failedResetAt) > 4.0 then
 					table.clear(failedWalls)
 					failedResetAt = now
 				end
@@ -807,43 +1255,51 @@ local function StartConstructionAutoFarm()
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
 				if not (char and hum and hrp and hum.Health > 0) then
 					startAttempts = 0
-					task.wait(0.12)
+					woodReady = false
+					task.wait(0.05)
 					continue
 				end
 
 				env.SwimMethod = true
 
+				-- Step 1: Start Job if not already working
 				local workingAttr = LocalPlayer:GetAttribute("WorkingJob")
 				if workingAttr == true then
 					startAttempts = 0
 				elseif workingAttr == false or (workingAttr == nil and startAttempts < 3) then
 					if startPrompt and startPrompt.Parent and startPrompt.Enabled then
 						local part = GetPromptAnchorPart(startPrompt)
-						if part then TeleportToCFrame(part.CFrame * CFrame.new(0, 3, 0), 1.0, 0) end
-						task.wait(0.08)
-						if firePromptFn then pcall(firePromptFn, startPrompt) end
+						if part then
+							TeleportToCFrame(part.CFrame * CFrame.new(0, 3, 0), 1.0, 0)
+						end
+						TriggerPromptDirect(startPrompt)
 						startAttempts += 1
-						task.wait(0.2)
+						task.wait(0.15)
 						continue
 					end
 				end
 
+				-- Step 2: Detect PlyWood before teleporting to any wall
 				local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
-				local wood = char:FindFirstChild("PlyWood") or (backpack and backpack:FindFirstChild("PlyWood"))
-				if not wood then
+				local wood = FindPlyWood(char, backpack)
+				if not wood and not woodReady then
 					if grabPrompt and grabPrompt.Parent and grabPrompt.Enabled then
 						local part = GetPromptAnchorPart(grabPrompt)
-						if part then TeleportToCFrame(part.CFrame * CFrame.new(0, 3, 0), 1.0, 0) end
-						if firePromptFn then pcall(firePromptFn, grabPrompt) end
+						if part then
+							StopIceBoxTP()
+							hrp.CFrame = part.CFrame * CFrame.new(0, 3, 0)
+						end
+						TriggerPromptDirect(grabPrompt)
 					end
-					task.wait(0.08)
+					task.wait(0.06)
 					continue
 				end
 
-				if wood.Parent == backpack then
-					pcall(function() hum:EquipTool(wood) end)
-					task.wait(0.06)
-				end
+				wood = FindPlyWood(char, backpack) or wood
+				woodReady = false
+
+				-- Step 3: Equip PlyWood, teleport to free wall, fire at 0.005s until consumed
+				wood = ensureEquipped(wood, char, hum, backpack)
 
 				local wall, prompt = GetFreeConstructionWall(walls, failedWalls, hrp)
 				if not wall and next(failedWalls) then
@@ -852,28 +1308,48 @@ local function StartConstructionAutoFarm()
 				end
 
 				if wall and prompt then
-					TeleportToCFrame(wall.CFrame * CFrame.new(0, 2, 0), 1.0, 0)
-					local t0 = os.clock()
+					StopIceBoxTP()
+					hrp.CFrame = wall.CFrame * CFrame.new(0, 2, 0)
+
+					local deadline = os.clock() + WALL_FIRE_WINDOW
 					local consumed = false
 
-					repeat
-						if firePromptFn then pcall(firePromptFn, prompt) end
-						task.wait(0.07)
-						if not wood.Parent or wood.Parent ~= char then
+					while running and not constructionDisabled and constructionRunId == myRunId and os.clock() < deadline do
+						local curChar = LocalPlayer.Character
+						local curBackpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+						local curWood = FindPlyWood(curChar, curBackpack)
+						if not curWood then
 							consumed = true
 							break
 						end
-					until not running
-						or constructionRunId ~= myRunId
-						or not prompt.Enabled
-						or (os.clock() - t0) > 2.2
 
-					if not consumed and prompt.Enabled then
+						if curWood.Parent ~= curChar and curChar and curChar:FindFirstChildOfClass("Humanoid") then
+							pcall(function() curChar:FindFirstChildOfClass("Humanoid"):EquipTool(curWood) end)
+						end
+
+						local livePrompt = (prompt and prompt.Parent and prompt.Enabled) and prompt or FindPrompt(wall)
+						if not livePrompt or not livePrompt.Enabled then
+							consumed = true
+							break
+						end
+
+						TriggerPromptDirect(livePrompt)
+						task.wait(WALL_PROMPT_DELAY)
+					end
+
+					if not consumed and FindPlyWood(LocalPlayer.Character, LocalPlayer:FindFirstChildOfClass("Backpack")) then
 						failedWalls[prompt] = true
 					end
 				else
-					task.wait(0.12)
+					task.wait(0.08)
 				end
+			end
+
+			for _, c in ipairs(woodConns) do
+				pcall(function() c:Disconnect() end)
+			end
+			if charAddedConn then
+				pcall(function() charAddedConn:Disconnect() end)
 			end
 		end, debug.traceback)
 
@@ -887,25 +1363,131 @@ local function StartConstructionAutoFarm()
 	end))
 end
 
+-- SOFT CAP (990k) 10s STALL CHECK & HARD CAP (1.6M) MONITOR
+
+local function CheckHardCapAndStop(id: number): boolean
+	local wallet = GetWalletMoney()
+	local filthy = GetFilthyMoney()
+	if wallet and filthy and wallet >= HARD_CAP and filthy >= HARD_CAP then
+		SetStatus("Reached 1,600,000 in both Wallet and FilthyStack -> stopping all")
+		StopAll()
+		return true
+	end
+	return not Check(id)
+end
+
+local function EvaluateSoftCapStall(id: number, myCycle: number)
+	if constructionDisabled or not Check(id) or breadCycleToken ~= myCycle then
+		return
+	end
+
+	local wallet = GetWalletMoney()
+	if not wallet or wallet < SOFT_CAP then
+		return
+	end
+
+	local snapshot = wallet
+	local deadline = os.clock() + STALL_CHECK_SECONDS
+	SetStatus("Wallet >= 990k (" .. tostring(wallet) .. ") - checking for 10s before dropping Construction")
+
+	while running and runId == id and breadCycleToken == myCycle and os.clock() < deadline do
+		if CheckHardCapAndStop(id) then
+			return
+		end
+		local nowWallet = GetWalletMoney()
+		if nowWallet and nowWallet > snapshot then
+			SetStatus("Wallet rose to " .. tostring(nowWallet) .. " -> keeping Construction active until 1.6M")
+			return
+		end
+		task.wait(0.5)
+	end
+
+	local finalWallet = GetWalletMoney() or wallet
+	local filthy = GetFilthyMoney()
+	if finalWallet >= SOFT_CAP and finalWallet <= snapshot then
+		if filthy and filthy >= SOFT_CAP then
+			SetStatus("Both Wallet and FilthyStack stalled at >= 990k -> stopping all")
+			StopAll()
+			return
+		end
+		constructionDisabled = true
+		StopConstructionAutoFarm()
+		SetStatus("Wallet stalled at >= 990k for 10s -> Construction disabled, Bread-only mode")
+	end
+end
+
+local function StartMoneyCapWatcher(id: number)
+	task.spawn(function()
+		while running and runId == id do
+			local wallet = GetWalletMoney()
+			local filthy = GetFilthyMoney()
+
+			if wallet and filthy and wallet >= HARD_CAP and filthy >= HARD_CAP then
+				SetStatus("Reached 1,600,000 in both Wallet and FilthyStack -> stopping all")
+				StopAll()
+				break
+			end
+
+			if not constructionDisabled and wallet and wallet >= SOFT_CAP then
+				EvaluateSoftCapStall(id, breadCycleToken)
+			end
+
+			task.wait(1)
+		end
+	end)
+end
+
 local function RunConstructionThenBreadCycle(id: number)
 	breadCycleToken += 1
 	local myCycle = breadCycleToken
 
 	while running and runId == id and breadCycleToken == myCycle do
-		StartConstructionAutoFarm()
-		SetStatus("Construction AutoFarm (120s timer started)")
-
-		local deadline = os.clock() + BREAD_CYCLE_SECONDS
-		while running and runId == id and breadCycleToken == myCycle and os.clock() < deadline do
-			task.wait(0.5)
-		end
-
-		if not (running and runId == id and breadCycleToken == myCycle) then
+		if CheckHardCapAndStop(id) then
 			break
 		end
 
-		StopConstructionAutoFarm()
-		task.wait(0.2)
+		if not constructionDisabled then
+			local arrived, grabPrompt = TeleportToConstructionWood(id, POST_BREAD_RETURN_WAIT)
+			if not (running and runId == id and breadCycleToken == myCycle) then
+				break
+			end
+
+			local char = LocalPlayer.Character
+			local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+			if FindPlyWood(char, backpack) then
+				SetStatus("PlyWood detected - waiting before starting construction")
+				task.wait(WOOD_START_WAIT)
+			elseif arrived and grabPrompt and grabPrompt.Parent and grabPrompt.Enabled then
+				TriggerPromptDirect(grabPrompt)
+				task.wait(0.15)
+			end
+
+			if constructionDisabled then
+				continue
+			end
+
+			StartConstructionAutoFarm()
+			SetStatus("Construction AutoFarm (120s timer started)")
+
+			local deadline = os.clock() + BREAD_CYCLE_SECONDS
+			while running and runId == id and breadCycleToken == myCycle and os.clock() < deadline do
+				if CheckHardCapAndStop(id) or constructionDisabled then
+					break
+				end
+				task.wait(0.5)
+			end
+
+			if not (running and runId == id and breadCycleToken == myCycle) then
+				break
+			end
+
+			StopConstructionAutoFarm()
+			task.wait(0.2)
+		end
+
+		if CheckHardCapAndStop(id) then
+			break
+		end
 
 		DoFinalBreadDelivery(id)
 	end
@@ -914,6 +1496,8 @@ end
 -- MAIN FARM
 
 local function RunFarm(id: number)
+	StartMoneyCapWatcher(id)
+
 	-- FIRST
 	SetStatus("First destination")
 	if not TeleportToCFrame(FIRST, 1.5, POST_TELEPORT_WAIT) then
@@ -982,6 +1566,9 @@ local function RunFarm(id: number)
 end
 
 -- AUTO-START
+
+GetEnv().SRT_AutoFarmCleanup = StopAll
+StartMoneyTrackerUI()
 
 task.spawn(function()
 	local id = runId
