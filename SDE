@@ -7,8 +7,8 @@ local UserInputService = game:GetService("UserInputService")
 local LocalPlayer = Players.LocalPlayer
 
 local FIRST_COORDS = Vector3.new(-1736, 254, -1178)
-local DEFAULT_SPEED = 60
-local HALF_TP_DELAY = 0.1
+local DEFAULT_SPEED = 140
+local HALF_TP_DELAY = 0.04
 
 local running = false
 local runToken = 0
@@ -90,14 +90,12 @@ local function startGroundLock(initialPos)
 		local c, h, root = getCharParts()
 		if not (c and h and root) then return end
 
-		-- Keep anti-ragdoll / no-fall-damage active
 		if h.PlatformStand then h.PlatformStand = false end
 		local st = h:GetState()
 		if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.FallingDown or st == Enum.HumanoidStateType.Ragdoll then
 			pcall(function() h:ChangeState(Enum.HumanoidStateType.Running) end)
 		end
 
-		-- Snap Y to ground level without floating up
 		local floorY = raycastGroundY(root.Position, c)
 		if math.abs(floorY - lockedGroundY) < 25 then
 			lockedGroundY = floorY
@@ -156,14 +154,14 @@ local function firePrompt(prompt)
 	else
 		pcall(function()
 			prompt:InputHoldBegin()
-			task.wait(0.05)
+			task.wait(0.03)
 			prompt:InputHoldEnd()
 		end)
 	end
 	prompt.HoldDuration = oldHold
 end
 
--- Half-step teleport on ground level: 50% -> wait 0.1s -> 100%
+-- Half-step teleport on ground level: 50% -> wait 0.04s -> 100%
 local function halfStepTeleport(targetPos, token)
 	local char, _, hrp = getCharParts()
 	if not hrp or not targetPos then return false end
@@ -178,7 +176,7 @@ local function halfStepTeleport(targetPos, token)
 	if not running or runToken ~= token or not hrp.Parent then return false end
 
 	hrp.CFrame = goalCF
-	task.wait(0.05)
+	task.wait(0.02)
 	return true
 end
 
@@ -187,13 +185,13 @@ local function tweenWithClearPath(targetPos, speed, token)
 	local char, _, hrp = getCharParts()
 	if not hrp then return false end
 
-	local safeSpeed = math.max(tonumber(speed) or DEFAULT_SPEED, 1)
+	local safeSpeed = math.max(tonumber(speed) or DEFAULT_SPEED, 10)
 	local groundY = raycastGroundY(targetPos, char)
 	lockedGroundY = groundY
 	local goalPos = Vector3.new(targetPos.X, groundY, targetPos.Z)
 
 	local dist = (hrp.Position - goalPos).Magnitude
-	local duration = math.max(dist / safeSpeed, 0.05)
+	local duration = math.max(dist / safeSpeed, 0.02)
 
 	if activeTween then
 		pcall(function() activeTween:Cancel() end)
@@ -240,14 +238,14 @@ local function tweenWithClearPath(targetPos, speed, token)
 
 		local toGoal = goalPos - hrp.Position
 		if toGoal.Magnitude > 1 then
-			local probeDist = math.min(toGoal.Magnitude, 14)
+			local probeDist = math.min(toGoal.Magnitude, 20)
 			local hit = Workspace:Raycast(hrp.Position, toGoal.Unit * probeDist, rayParams)
 			if hit and hit.Instance and hit.Instance:IsA("BasePart") then
 				hidePart(hit.Instance)
 			end
 		end
 
-		task.wait(0.03)
+		task.wait(0.015)
 	end
 
 	conn:Disconnect()
@@ -365,7 +363,7 @@ do
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
-		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
 			local delta = input.Position - dragStart
 			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
 		end
@@ -378,7 +376,7 @@ local function readSpeed()
 		n = DEFAULT_SPEED
 		speedBox.Text = tostring(DEFAULT_SPEED)
 	end
-	return n
+	return math.max(n, 10)
 end
 
 toggleBtn.MouseButton1Click:Connect(function()
@@ -399,7 +397,6 @@ toggleBtn.MouseButton1Click:Connect(function()
 	startGroundLock(FIRST_COORDS)
 
 	task.spawn(function()
-		-- 1. Tween on ground level to (-1736, 254, -1178), temporarily clearing/restoring blockers
 		local spd = readSpeed()
 		statusLbl.Text = ("Status: Ground-tweening (%.0f/s)..."):format(spd)
 		if not tweenWithClearPath(FIRST_COORDS, spd, myToken) then
@@ -407,31 +404,29 @@ toggleBtn.MouseButton1Click:Connect(function()
 			running = false; toggleBtn.Text = "Start Auto Construction"; return
 		end
 
-		-- Stay at coordinates and fire nearest prompt twice
 		local _, _, hrp = getCharParts()
 		if hrp then
 			local nearest = getNearestPrompt(hrp.Position, 30)
 			if nearest then
 				statusLbl.Text = "Status: Firing nearest prompt (1/2)..."
 				firePrompt(nearest)
-				task.wait(0.2)
+				task.wait(0.06)
 				statusLbl.Text = "Status: Firing nearest prompt (2/2)..."
 				firePrompt(nearest)
 			end
 		end
 
-		-- 2. Automatic Construction Farm using ground-level half-step teleports (0.1s)
 		while running and runToken == myToken do
 			local char, hum, currentHRP = getCharParts()
 			if not (char and hum and currentHRP and hum.Health > 0) then
-				task.wait(0.25)
+				task.wait(0.1)
 				continue
 			end
 
 			local startPrompt, grabPrompt, walls = getConstructionTargets()
 			if not startPrompt or not grabPrompt then
 				statusLbl.Text = "Status: Waiting for ConstructionStuff..."
-				task.wait(0.5)
+				task.wait(0.2)
 				continue
 			end
 
@@ -442,7 +437,7 @@ toggleBtn.MouseButton1Click:Connect(function()
 					if not halfStepTeleport(pos, myToken) then break end
 					firePrompt(startPrompt)
 				end
-				task.wait(0.25)
+				task.wait(0.08)
 				continue
 			end
 
@@ -455,14 +450,14 @@ toggleBtn.MouseButton1Click:Connect(function()
 					if not halfStepTeleport(pos, myToken) then break end
 					firePrompt(grabPrompt)
 				end
-				task.wait(0.2)
+				task.wait(0.08)
 				continue
 			end
 
 			local woodTool = backpack and backpack:FindFirstChild("PlyWood")
 			if woodTool then
 				pcall(function() hum:EquipTool(woodTool) end)
-				task.wait(0.1)
+				task.wait(0.04)
 			end
 
 			local targetWall
@@ -479,7 +474,7 @@ toggleBtn.MouseButton1Click:Connect(function()
 				firePrompt(targetWall.prompt)
 			else
 				statusLbl.Text = "Status: No active walls, waiting..."
-				task.wait(0.3)
+				task.wait(0.12)
 			end
 		end
 
