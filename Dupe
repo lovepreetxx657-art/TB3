@@ -1,0 +1,702 @@
+-- Standalone SRT.gg Auto Dupe UI (Auto only; no teleport, nearest safe, cooldown fix + InvData auto-take)
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+if playerGui:FindFirstChild("SRT_AutoDupeUI") then
+	playerGui.SRT_AutoDupeUI:Destroy()
+end
+
+local SAFE_COOLDOWN_WAIT = 2.2
+
+local dupeActive = true
+getgenv().StoreDuped = true
+
+local Cooldown = false
+local AutoSafeDupe = false
+local AutoRunId = 0
+
+local SelectedTakeItem = nil
+local AutoTakeAllEnabled = false
+local AutoTakeRunId = 0
+local dropdownOpen = false
+
+local RED_ACCENT = Color3.fromRGB(185, 30, 30)
+local RED_BRIGHT = Color3.fromRGB(215, 45, 45)
+local DARK_BG = Color3.fromRGB(10, 10, 10)
+local PANEL_BG = Color3.fromRGB(18, 12, 12)
+local BTN_BG = Color3.fromRGB(24, 14, 14)
+local ACTIVE_RED_BG = Color3.fromRGB(145, 22, 22)
+local TEXT_WHITE = Color3.fromRGB(235, 235, 235)
+local TEXT_MUTED = Color3.fromRGB(185, 175, 175)
+
+local connections = {}
+local function trackConn(conn)
+	if conn then
+		table.insert(connections, conn)
+	end
+	return conn
+end
+
+local function styleText(obj)
+	if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+		obj.TextStrokeTransparency = 1
+	end
+end
+
+getgenv().ResetAutoDupeState = function()
+	AutoRunId += 1
+	AutoTakeRunId += 1
+	Cooldown = false
+	AutoSafeDupe = false
+	AutoTakeAllEnabled = false
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hrp then
+		hrp.Anchored = false
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+	end
+	if hum then
+		hum.PlatformStand = false
+		hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "SRT_AutoDupeUI"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.DisplayOrder = 999
+screenGui.Enabled = true
+screenGui.Parent = playerGui
+
+screenGui.Destroying:Connect(function()
+	dupeActive = false
+	getgenv().ResetAutoDupeState()
+	for _, conn in ipairs(connections) do
+		pcall(function() conn:Disconnect() end)
+	end
+	table.clear(connections)
+end)
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 268, 0, 246)
+mainFrame.Position = UDim2.new(0.5, -134, 0.5, -123)
+mainFrame.BackgroundColor3 = DARK_BG
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Parent = screenGui
+
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 8)
+local mainStroke = Instance.new("UIStroke", mainFrame)
+mainStroke.Color = RED_BRIGHT
+mainStroke.Thickness = 2
+
+local topBar = Instance.new("Frame")
+topBar.Name = "TopBar"
+topBar.Size = UDim2.new(1, 0, 0, 34)
+topBar.BackgroundColor3 = PANEL_BG
+topBar.BorderSizePixel = 0
+topBar.Parent = mainFrame
+Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 8)
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -40, 1, 0)
+titleLabel.Position = UDim2.new(0, 12, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "SRT.gg | Auto Dupe"
+titleLabel.TextColor3 = TEXT_WHITE
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 13
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = topBar
+styleText(titleLabel)
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 24, 0, 24)
+closeBtn.Position = UDim2.new(1, -30, 0.5, -12)
+closeBtn.BackgroundColor3 = BTN_BG
+closeBtn.Text = "X"
+closeBtn.TextColor3 = TEXT_WHITE
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 12
+closeBtn.Parent = topBar
+styleText(closeBtn)
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 5)
+local closeStroke = Instance.new("UIStroke", closeBtn)
+closeStroke.Color = RED_ACCENT
+closeStroke.Thickness = 1.2
+
+closeBtn.MouseButton1Click:Connect(function()
+	screenGui.Enabled = false
+end)
+
+do
+	local dragging, dragInput, dragStart, startPos
+	topBar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = mainFrame.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+	topBar.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+	trackConn(UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			local delta = input.Position - dragStart
+			mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end))
+end
+
+trackConn(UserInputService.InputBegan:Connect(function(input, gp)
+	if not gp and input.KeyCode == Enum.KeyCode.RightShift and screenGui.Parent then
+		screenGui.Enabled = not screenGui.Enabled
+	end
+end))
+
+local bodyFrame = Instance.new("Frame")
+bodyFrame.Size = UDim2.new(1, -20, 1, -44)
+bodyFrame.Position = UDim2.new(0, 10, 0, 38)
+bodyFrame.BackgroundTransparency = 1
+bodyFrame.Parent = mainFrame
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, 0, 0, 22)
+statusLabel.Position = UDim2.new(0, 0, 1, -22)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "Status: Ready (Stand near safe & equip tool)"
+statusLabel.TextColor3 = TEXT_MUTED
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.TextSize = 11
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+statusLabel.Parent = bodyFrame
+styleText(statusLabel)
+
+local function setStatus(msg)
+	if statusLabel.Parent then
+		statusLabel.Text = "Status: " .. tostring(msg)
+	end
+end
+
+-- 1. Auto Safe Dupe
+local autoToggleBtn = Instance.new("TextButton")
+autoToggleBtn.Name = "AutoSafeDupeBtn"
+autoToggleBtn.Size = UDim2.new(1, 0, 0, 34)
+autoToggleBtn.Position = UDim2.new(0, 0, 0, 0)
+autoToggleBtn.BackgroundColor3 = BTN_BG
+autoToggleBtn.Text = "Auto Safe Dupe: OFF"
+autoToggleBtn.TextColor3 = TEXT_WHITE
+autoToggleBtn.Font = Enum.Font.GothamBold
+autoToggleBtn.TextSize = 12
+autoToggleBtn.Active = true
+autoToggleBtn.Parent = bodyFrame
+styleText(autoToggleBtn)
+Instance.new("UICorner", autoToggleBtn).CornerRadius = UDim.new(0, 6)
+local autoStroke = Instance.new("UIStroke", autoToggleBtn)
+autoStroke.Color = RED_ACCENT
+autoStroke.Thickness = 1.2
+
+local autoCountBox = Instance.new("TextBox")
+autoCountBox.Name = "AutoCountBox"
+autoCountBox.Size = UDim2.new(1, 0, 0, 28)
+autoCountBox.Position = UDim2.new(0, 0, 0, 40)
+autoCountBox.BackgroundColor3 = PANEL_BG
+autoCountBox.Text = ""
+autoCountBox.PlaceholderText = "Blank = Infinite | Number = Count"
+autoCountBox.PlaceholderColor3 = TEXT_MUTED
+autoCountBox.TextColor3 = TEXT_WHITE
+autoCountBox.Font = Enum.Font.GothamBold
+autoCountBox.TextSize = 11
+autoCountBox.ClearTextOnFocus = false
+autoCountBox.Parent = bodyFrame
+styleText(autoCountBox)
+Instance.new("UICorner", autoCountBox).CornerRadius = UDim.new(0, 6)
+local countStroke = Instance.new("UIStroke", autoCountBox)
+countStroke.Color = RED_ACCENT
+countStroke.Thickness = 1.2
+
+-- 2. Take Selected Item Out of Safe (Dropdown + Auto All)
+local dropdownBtn = Instance.new("TextButton")
+dropdownBtn.Name = "SafeItemDropdownBtn"
+dropdownBtn.Size = UDim2.new(1, 0, 0, 32)
+dropdownBtn.Position = UDim2.new(0, 0, 0, 78)
+dropdownBtn.BackgroundColor3 = PANEL_BG
+dropdownBtn.Text = "Select Item: None v"
+dropdownBtn.TextColor3 = TEXT_WHITE
+dropdownBtn.Font = Enum.Font.GothamBold
+dropdownBtn.TextSize = 11
+dropdownBtn.TextXAlignment = Enum.TextXAlignment.Left
+dropdownBtn.Parent = bodyFrame
+styleText(dropdownBtn)
+Instance.new("UICorner", dropdownBtn).CornerRadius = UDim.new(0, 6)
+local dropStroke = Instance.new("UIStroke", dropdownBtn)
+dropStroke.Color = RED_ACCENT
+dropStroke.Thickness = 1.2
+local dropPad = Instance.new("UIPadding")
+dropPad.PaddingLeft = UDim.new(0, 8)
+dropPad.PaddingRight = UDim.new(0, 8)
+dropPad.Parent = dropdownBtn
+
+local takeSelectedBtn = Instance.new("TextButton")
+takeSelectedBtn.Name = "TakeSelectedItemBtn"
+takeSelectedBtn.Size = UDim2.new(1, 0, 0, 36)
+takeSelectedBtn.Position = UDim2.new(0, 0, 0, 116)
+takeSelectedBtn.BackgroundColor3 = BTN_BG
+takeSelectedBtn.Text = "Take Selected Item Out of Safe: OFF"
+takeSelectedBtn.TextColor3 = TEXT_WHITE
+takeSelectedBtn.Font = Enum.Font.GothamBold
+takeSelectedBtn.TextSize = 11
+takeSelectedBtn.Active = true
+takeSelectedBtn.Parent = bodyFrame
+styleText(takeSelectedBtn)
+Instance.new("UICorner", takeSelectedBtn).CornerRadius = UDim.new(0, 6)
+local takeStroke = Instance.new("UIStroke", takeSelectedBtn)
+takeStroke.Color = RED_ACCENT
+takeStroke.Thickness = 1.2
+
+local dropdownList = Instance.new("ScrollingFrame")
+dropdownList.Name = "SafeItemDropdownList"
+dropdownList.Size = UDim2.new(1, 0, 0, 96)
+dropdownList.Position = UDim2.new(0, 0, 0, 112)
+dropdownList.BackgroundColor3 = DARK_BG
+dropdownList.BorderSizePixel = 0
+dropdownList.ScrollBarThickness = 4
+dropdownList.CanvasSize = UDim2.fromOffset(0, 0)
+dropdownList.Visible = false
+dropdownList.ZIndex = 20
+dropdownList.Parent = bodyFrame
+Instance.new("UICorner", dropdownList).CornerRadius = UDim.new(0, 6)
+local listStroke = Instance.new("UIStroke", dropdownList)
+listStroke.Color = RED_BRIGHT
+listStroke.Thickness = 1.4
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 3)
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Parent = dropdownList
+
+local listPad = Instance.new("UIPadding")
+listPad.PaddingTop = UDim.new(0, 4)
+listPad.PaddingBottom = UDim.new(0, 4)
+listPad.PaddingLeft = UDim.new(0, 4)
+listPad.PaddingRight = UDim.new(0, 4)
+listPad.Parent = dropdownList
+
+local function getInvDataNames()
+	local seen, names = {}, {}
+	local invData = LocalPlayer:FindFirstChild("InvData")
+	if invData then
+		for _, item in ipairs(invData:GetChildren()) do
+			if not seen[item.Name] then
+				seen[item.Name] = true
+				table.insert(names, item.Name)
+			end
+		end
+	end
+	table.sort(names)
+	return names
+end
+
+local function countInvDataItem(itemName)
+	local invData = LocalPlayer:FindFirstChild("InvData")
+	if not invData or not itemName then return 0 end
+	local count = 0
+	for _, item in ipairs(invData:GetChildren()) do
+		if item.Name == itemName then
+			count += 1
+		end
+	end
+	return count
+end
+
+local function updateDropdownButtonText()
+	local arrow = dropdownOpen and "^" or "v"
+	dropdownBtn.Text = "Select Item: " .. (SelectedTakeItem or "None") .. " " .. arrow
+end
+
+local function updateTakeButtonVisual()
+	if AutoTakeAllEnabled then
+		takeSelectedBtn.Text = "Take Selected Item Out of Safe: ON"
+		takeSelectedBtn.BackgroundColor3 = ACTIVE_RED_BG
+		takeStroke.Color = RED_BRIGHT
+	else
+		takeSelectedBtn.Text = "Take Selected Item Out of Safe: OFF"
+		takeSelectedBtn.BackgroundColor3 = BTN_BG
+		takeStroke.Color = RED_ACCENT
+	end
+end
+
+local function rebuildDropdownOptions()
+	for _, child in ipairs(dropdownList:GetChildren()) do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
+
+	local names = getInvDataNames()
+	if SelectedTakeItem and countInvDataItem(SelectedTakeItem) == 0 then
+		SelectedTakeItem = nil
+	end
+	updateDropdownButtonText()
+
+	local order = 0
+	local function addOption(label, itemName)
+		order += 1
+		local opt = Instance.new("TextButton")
+		opt.Name = "Opt_" .. tostring(order)
+		opt.LayoutOrder = order
+		opt.Size = UDim2.new(1, -4, 0, 24)
+		opt.BackgroundColor3 = (itemName == SelectedTakeItem and itemName ~= nil) and ACTIVE_RED_BG or BTN_BG
+		opt.Text = label
+		opt.TextColor3 = TEXT_WHITE
+		opt.Font = Enum.Font.GothamMedium
+		opt.TextSize = 11
+		opt.TextXAlignment = Enum.TextXAlignment.Left
+		opt.ZIndex = 21
+		opt.Parent = dropdownList
+		styleText(opt)
+		Instance.new("UICorner", opt).CornerRadius = UDim.new(0, 5)
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 8)
+		pad.Parent = opt
+
+		opt.MouseButton1Click:Connect(function()
+			SelectedTakeItem = itemName
+			dropdownOpen = false
+			dropdownList.Visible = false
+			updateDropdownButtonText()
+			rebuildDropdownOptions()
+			setStatus(itemName and ("Selected: " .. itemName) or "Cleared selection")
+		end)
+	end
+
+	addOption("None (Clear)", nil)
+	for _, name in ipairs(names) do
+		local c = countInvDataItem(name)
+		addOption(name .. (c > 1 and (" (" .. c .. ")") or ""), name)
+	end
+
+	task.defer(function()
+		if dropdownList.Parent then
+			dropdownList.CanvasSize = UDim2.fromOffset(0, listLayout.AbsoluteContentSize.Y + 10)
+		end
+	end)
+end
+
+dropdownBtn.MouseButton1Click:Connect(function()
+	dropdownOpen = not dropdownOpen
+	if dropdownOpen then
+		rebuildDropdownOptions()
+	end
+	dropdownList.Visible = dropdownOpen
+	updateDropdownButtonText()
+end)
+
+local function hookInvDataWatchers()
+	local function watch(container)
+		if not container then return end
+		trackConn(container.ChildAdded:Connect(function()
+			if dupeActive then task.defer(rebuildDropdownOptions) end
+		end))
+		trackConn(container.ChildRemoved:Connect(function()
+			if dupeActive then task.defer(rebuildDropdownOptions) end
+		end))
+	end
+	watch(LocalPlayer:FindFirstChild("InvData"))
+	trackConn(LocalPlayer.ChildAdded:Connect(function(child)
+		if dupeActive and child.Name == "InvData" then
+			watch(child)
+			task.defer(rebuildDropdownOptions)
+		end
+	end))
+end
+hookInvDataWatchers()
+rebuildDropdownOptions()
+
+local function getTargetCountOrInfinite()
+	local trimmed = autoCountBox.Text:match("^%s*(.-)%s*$")
+	if not trimmed or trimmed == "" then return nil end
+	local num = tonumber(trimmed:match("%d+"))
+	if not num or num < 1 then return nil end
+	num = math.floor(num)
+	autoCountBox.Text = tostring(num)
+	return num
+end
+
+autoCountBox.FocusLost:Connect(function()
+	local trimmed = autoCountBox.Text:match("^%s*(.-)%s*$")
+	if trimmed and trimmed ~= "" then
+		local num = tonumber(trimmed:match("%d+"))
+		if num and num >= 1 then
+			autoCountBox.Text = tostring(math.floor(num))
+		end
+	end
+end)
+
+local function updateAutoButtonVisual()
+	if AutoSafeDupe then
+		autoToggleBtn.Text = "Auto Safe Dupe: ON"
+		autoToggleBtn.BackgroundColor3 = ACTIVE_RED_BG
+	else
+		autoToggleBtn.Text = "Auto Safe Dupe: OFF"
+		autoToggleBtn.BackgroundColor3 = BTN_BG
+	end
+	autoToggleBtn.TextColor3 = TEXT_WHITE
+end
+
+local function getInstancePosition(obj)
+	if not obj then return nil end
+	if obj:IsA("BasePart") then
+		return obj.Position
+	end
+	local part = obj:FindFirstChildWhichIsA("BasePart", true)
+	if part then
+		return part.Position
+	end
+	if obj:IsA("Model") then
+		local ok, pivot = pcall(function() return obj:GetPivot() end)
+		if ok and pivot then return pivot.Position end
+	end
+	return nil
+end
+
+local function findNearestSafe(originPos)
+	if not originPos then return nil end
+	local homeDoorSS = Workspace:FindFirstChild("HomeDoorSS")
+	if not homeDoorSS then return nil end
+
+	local bestSafe = nil
+	local bestDist = math.huge
+
+	for _, desc in ipairs(homeDoorSS:GetDescendants()) do
+		if desc.Name == "Safe" then
+			local pos = getInstancePosition(desc)
+			if pos then
+				local dist = (pos - originPos).Magnitude
+				if dist < bestDist then
+					bestDist = dist
+					bestSafe = desc
+				end
+			end
+		end
+	end
+
+	return bestSafe, bestDist
+end
+
+-- Auto Take Selected Item Out of Safe (All, Nearest Safe, No Teleport)
+takeSelectedBtn.MouseButton1Click:Connect(function()
+	if AutoTakeAllEnabled then
+		AutoTakeAllEnabled = false
+		AutoTakeRunId += 1
+		updateTakeButtonVisual()
+		setStatus("Auto take stopped")
+		return
+	end
+
+	if not SelectedTakeItem or SelectedTakeItem == "" then
+		setStatus("Select an item from InvData first")
+		return
+	end
+
+	local itemName = SelectedTakeItem
+	AutoTakeAllEnabled = true
+	AutoTakeRunId += 1
+	local myRunId = AutoTakeRunId
+	updateTakeButtonVisual()
+
+	task.spawn(function()
+		local invRemote = ReplicatedStorage:FindFirstChild("Inventory")
+		if not invRemote then
+			setStatus("Inventory remote missing")
+			AutoTakeAllEnabled = false
+			updateTakeButtonVisual()
+			return
+		end
+
+		local taken = 0
+		local stalls = 0
+		while dupeActive and AutoTakeAllEnabled and AutoTakeRunId == myRunId do
+			local remaining = countInvDataItem(itemName)
+			if remaining <= 0 then
+				setStatus("Took all " .. itemName .. " (" .. taken .. ")")
+				break
+			end
+
+			local char = LocalPlayer.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			local safe, dist = findNearestSafe(hrp and hrp.Position)
+			if not safe then
+				setStatus("No Safe found nearby")
+				break
+			end
+
+			setStatus(string.format("Taking %s (%.1fm) | left: %d", itemName, dist or 0, remaining))
+			pcall(function()
+				invRemote:FireServer("Change", itemName, "Inv", safe)
+			end)
+
+			local deadline = os.clock() + 0.8
+			local changed = false
+			repeat
+				task.wait(0.1)
+				if countInvDataItem(itemName) < remaining then
+					taken += 1
+					changed = true
+					stalls = 0
+					break
+				end
+			until os.clock() >= deadline or not dupeActive or not AutoTakeAllEnabled or AutoTakeRunId ~= myRunId
+
+			if not changed then
+				stalls += 1
+				if stalls >= 6 then
+					setStatus("Stalled taking " .. itemName .. " (left: " .. countInvDataItem(itemName) .. ")")
+					break
+				end
+			end
+		end
+
+		if AutoTakeRunId == myRunId then
+			AutoTakeAllEnabled = false
+			updateTakeButtonVisual()
+		end
+	end)
+end)
+
+local function hasToolNamed(toolName)
+	local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+	if bp and bp:FindFirstChild(toolName) then return true end
+	local char = LocalPlayer.Character
+	if char and char:FindFirstChild(toolName) then return true end
+	return false
+end
+
+local function runSingleSafeDupe(toolName, runId)
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not hrp or not hum or not toolName then
+		setStatus("Missing character or tool")
+		return false
+	end
+
+	local safe, dist = findNearestSafe(hrp.Position)
+	if not safe then
+		setStatus("No Safe found in HomeDoorSS")
+		return false
+	end
+
+	getgenv().StoreDuped = true
+	setStatus(string.format("Storing via safe (%.1fm) - %s", dist or 0, toolName))
+
+	local inventoryRemote = ReplicatedStorage:FindFirstChild("Inventory")
+	local backpackRemote = ReplicatedStorage:FindFirstChild("BackpackRemote")
+
+	pcall(function() hum:UnequipTools() end)
+	if backpackRemote then
+		task.spawn(function() pcall(function() backpackRemote:InvokeServer("Store", toolName) end) end)
+	end
+	if inventoryRemote then
+		task.spawn(function() pcall(function() inventoryRemote:FireServer("Change", toolName, "Backpack", safe) end) end)
+	end
+
+	local waitStart = os.clock()
+	while dupeActive and AutoSafeDupe and AutoRunId == runId and (os.clock() - waitStart) < SAFE_COOLDOWN_WAIT do
+		setStatus(string.format("Safe cooldown... %.1fs", SAFE_COOLDOWN_WAIT - (os.clock() - waitStart)))
+		task.wait(0.1)
+	end
+
+	setStatus("Grabbing back: " .. toolName)
+	for _ = 1, 3 do
+		if not dupeActive or not AutoSafeDupe or AutoRunId ~= runId then break end
+		if backpackRemote then
+			pcall(function() backpackRemote:InvokeServer("Grab", toolName) end)
+		end
+		if not getgenv().StoreDuped and inventoryRemote then
+			pcall(function() inventoryRemote:FireServer("Change", toolName, "Inv", safe) end)
+		end
+		task.wait(0.45)
+		if hasToolNamed(toolName) then break end
+	end
+
+	task.wait(0.35)
+	setStatus("Completed: " .. toolName)
+	return true
+end
+
+autoToggleBtn.MouseButton1Click:Connect(function()
+	if AutoSafeDupe then
+		AutoSafeDupe = false
+		AutoRunId += 1
+		updateAutoButtonVisual()
+		setStatus("Auto Safe Dupe stopped")
+		return
+	end
+	if Cooldown then
+		setStatus("Busy - wait or reset state")
+		return
+	end
+
+	local targetCount = getTargetCountOrInfinite()
+	local isInfinite = (targetCount == nil)
+
+	AutoSafeDupe = true
+	AutoRunId += 1
+	local currentRunId = AutoRunId
+	updateAutoButtonVisual()
+	setStatus(isInfinite and "Auto Safe Dupe started (Infinite)" or ("Auto Safe Dupe started (0/" .. targetCount .. ")"))
+
+	task.spawn(function()
+		local completed = 0
+		Cooldown = true
+		local ok, err = pcall(function()
+			while dupeActive and AutoSafeDupe and AutoRunId == currentRunId and (isInfinite or completed < targetCount) do
+				local char = LocalPlayer.Character
+				local tool = char and char:FindFirstChildOfClass("Tool")
+				if not tool then
+					setStatus("Equip a tool first")
+					break
+				end
+				local toolName = tool.Name
+				setStatus(isInfinite and ("Infinite run #" .. (completed + 1) .. " (" .. toolName .. ")") or ("Running " .. (completed + 1) .. "/" .. targetCount .. " (" .. toolName .. ")"))
+				if not runSingleSafeDupe(toolName, currentRunId) or not AutoSafeDupe or AutoRunId ~= currentRunId then break end
+				completed += 1
+				if not isInfinite and completed >= targetCount then break end
+				task.wait(0.5)
+				local bpTool = LocalPlayer.Backpack:FindFirstChild(toolName)
+				local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+				if bpTool and hum then pcall(function() hum:EquipTool(bpTool) end) end
+				task.wait(0.2)
+			end
+		end)
+		Cooldown = false
+		if AutoRunId == currentRunId then
+			AutoSafeDupe = false
+			updateAutoButtonVisual()
+			if not ok then
+				setStatus("Error: " .. tostring(err))
+			elseif not isInfinite and completed >= targetCount then
+				setStatus("Finished " .. completed .. "/" .. targetCount .. " - Stopped")
+			end
+		end
+	end)
+end)
