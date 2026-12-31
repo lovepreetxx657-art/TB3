@@ -1,0 +1,886 @@
+local Players = cloneref and cloneref(game:GetService("Players")) or game:GetService("Players")
+local RunService = cloneref and cloneref(game:GetService("RunService")) or game:GetService("RunService")
+local UserInputService = cloneref and cloneref(game:GetService("UserInputService")) or game:GetService("UserInputService")
+local Workspace = workspace
+
+local LocalPlayer = Players.LocalPlayer
+local TARGET_CF = CFrame.new(-521, 692, 216)
+
+-- ==========================================
+-- EVENESCE LIBRARY INIT
+-- ==========================================
+local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/chromatiks/evenesce/refs/heads/main/library.lua"))()
+assert(Library, "Evenesce Library failed to load.")
+
+local Window = Library:Window({
+	Name = "Evenesce",
+	Icon = "74643671263769"
+})
+assert(Window, "Evenesce Window failed to initialize.")
+
+Window:Watermark()
+
+local function Notify(desc, duration, icon)
+	if Library and Library.Notification then
+		pcall(function()
+			Library:Notification({
+				Name = "Evenesce",
+				Description = tostring(desc),
+				Icon = icon or "info",
+				Duration = duration or 4
+			})
+		end)
+	end
+end
+
+-- ==========================================
+-- SHARED STATE & CLEANUP
+-- ==========================================
+local _SRT_Active = true
+local connections = {}
+
+local function TrackConn(conn)
+	table.insert(connections, conn)
+	return conn
+end
+
+local moneyGenEnabled = false
+local moneyRunning = false
+local returningFromFarm = false
+local stopConn
+local originalCFrame
+
+-- High-precision session profit & rate tracking
+local startingCash
+local currentCash
+local sessionEarned = 0
+local sessionStartTime = 0
+local cashPerMinute = 0
+local earnedParagraph
+
+-- Cash change listener (sub-frame / ~0.1s reaction) + fast poll fallback
+local cashValueObj
+local cashChangedConn
+local statsAddedConn
+local cashWatchThread
+
+-- Full-screen black overlay
+local blackScreenGui
+local stopOverlayBtn
+local overlayPlayerLabel
+local overlayTotalMoneyLabel
+local overlayEarnedLabel
+local overlayRateLabel
+
+local function GetCharacter()
+	local char = LocalPlayer.Character
+	if not char then return end
+
+	return char,
+		char:FindFirstChild("HumanoidRootPart"),
+		char:FindFirstChildOfClass("Humanoid")
+end
+
+local function FormatMoney(amount)
+	local sign = amount < 0 and "-" or ""
+	local formatted = tostring(math.floor(math.abs(amount)))
+	while true do
+		local k
+		formatted, k = string.gsub(formatted, "^(-?%d+)(%d%d%d)", "%1,%2")
+		if k == 0 then break end
+	end
+	return sign .. "$" .. formatted
+end
+
+local function GetCashValueObject()
+	local stats = LocalPlayer:FindFirstChild("stats") or LocalPlayer:FindFirstChild("leaderstats")
+	if not stats then return end
+	return stats:FindFirstChild("Cash") or stats:FindFirstChild("cash") or stats:FindFirstChild("Money")
+end
+
+local function GetPlayerCashValue()
+	local cash = GetCashValueObject()
+	if cash and typeof(cash.Value) == "number" then
+		return cash.Value
+	end
+end
+
+local function UpdateCashDisplay()
+	local cashVal = GetPlayerCashValue()
+	local now = os.clock()
+
+	if cashVal ~= nil then
+		currentCash = cashVal
+		if startingCash == nil then
+			startingCash = cashVal
+			sessionStartTime = now
+		end
+		sessionEarned = cashVal - startingCash
+
+		local elapsed = now - sessionStartTime
+		if elapsed > 0.1 and sessionEarned > 0 then
+			cashPerMinute = (sessionEarned / elapsed) * 60
+		else
+			cashPerMinute = 0
+		end
+	else
+		currentCash = nil
+		cashPerMinute = 0
+	end
+
+	local totalMoneyText
+	local earnedText
+	local rateText
+	if cashVal ~= nil then
+		totalMoneyText = "Your Total Money: " .. FormatMoney(cashVal)
+		earnedText = "Total Earned: " .. FormatMoney(sessionEarned)
+		rateText = "Est. Per Minute: " .. FormatMoney(cashPerMinute) .. "/min"
+	else
+		totalMoneyText = "Your Total Money: Cash not found"
+		earnedText = "Total Earned: Cash not found"
+		rateText = "Est. Per Minute: $0/min"
+	end
+
+	if overlayTotalMoneyLabel and overlayTotalMoneyLabel.Parent then
+		overlayTotalMoneyLabel.Text = totalMoneyText
+	end
+	if overlayEarnedLabel and overlayEarnedLabel.Parent then
+		overlayEarnedLabel.Text = earnedText
+	end
+	if overlayRateLabel and overlayRateLabel.Parent then
+		overlayRateLabel.Text = rateText
+	end
+
+	if earnedParagraph and earnedParagraph.Set then
+		pcall(function()
+			earnedParagraph:Set(totalMoneyText .. "\n" .. earnedText .. "\n" .. rateText)
+		end)
+	end
+end
+
+local function DisconnectCashListeners()
+	if cashChangedConn then
+		cashChangedConn:Disconnect()
+		cashChangedConn = nil
+	end
+	if statsAddedConn then
+		statsAddedConn:Disconnect()
+		statsAddedConn = nil
+	end
+	if cashWatchThread then
+		task.cancel(cashWatchThread)
+		cashWatchThread = nil
+	end
+	cashValueObj = nil
+end
+
+local function BindCashListeners()
+	DisconnectCashListeners()
+
+	local function attachToCash(cashObj)
+		if cashChangedConn then
+			cashChangedConn:Disconnect()
+			cashChangedConn = nil
+		end
+		cashValueObj = cashObj
+		if cashObj and cashObj:IsA("ValueBase") then
+			cashChangedConn = cashObj.Changed:Connect(function()
+				if moneyRunning and moneyGenEnabled then
+					UpdateCashDisplay()
+				end
+			end)
+		end
+	end
+
+	local stats = LocalPlayer:FindFirstChild("stats") or LocalPlayer:FindFirstChild("leaderstats")
+	if stats then
+		statsAddedConn = stats.ChildAdded:Connect(function(child)
+			if child.Name == "Cash" or child.Name == "cash" or child.Name == "Money" then
+				attachToCash(child)
+				UpdateCashDisplay()
+			end
+		end)
+	end
+
+	attachToCash(GetCashValueObject())
+	UpdateCashDisplay()
+
+	-- Fast 0.1s watcher so rate & cash stay accurate even if replication skips .Changed
+	cashWatchThread = task.spawn(function()
+		while moneyRunning and moneyGenEnabled do
+			local currentObj = GetCashValueObject()
+			if currentObj ~= cashValueObj then
+				attachToCash(currentObj)
+			end
+			UpdateCashDisplay()
+			task.wait(0.1)
+		end
+	end)
+end
+
+local function SetBlackScreen(enabled)
+	if enabled then
+		if blackScreenGui and blackScreenGui.Parent then
+			blackScreenGui.Enabled = true
+			if overlayPlayerLabel then
+				overlayPlayerLabel.Text = "Player: " .. LocalPlayer.Name
+			end
+			UpdateCashDisplay()
+			return
+		end
+
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "SRT_BlackScreenOverlay"
+		gui.ResetOnSpawn = false
+		gui.IgnoreGuiInset = true
+		gui.DisplayOrder = 2147483647
+		gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		gui.Enabled = true
+
+		local frame = Instance.new("Frame")
+		frame.Name = "Backdrop"
+		frame.Size = UDim2.fromScale(1, 1)
+		frame.Position = UDim2.fromScale(0, 0)
+		frame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+		frame.BackgroundTransparency = 0
+		frame.Active = true
+		frame.BorderSizePixel = 0
+		frame.Parent = gui
+
+		local playerLbl = Instance.new("TextLabel")
+		playerLbl.Name = "PlayerLabel"
+		playerLbl.Size = UDim2.new(1, 0, 0, 28)
+		playerLbl.Position = UDim2.new(0, 0, 0.25, 0)
+		playerLbl.BackgroundTransparency = 1
+		playerLbl.TextColor3 = Color3.fromRGB(190, 190, 190)
+		playerLbl.Font = Enum.Font.Gotham
+		playerLbl.TextSize = 16
+		playerLbl.Text = "Player: " .. LocalPlayer.Name
+		playerLbl.Parent = frame
+
+		local totalMoneyLbl = Instance.new("TextLabel")
+		totalMoneyLbl.Name = "TotalMoneyLabel"
+		totalMoneyLbl.Size = UDim2.new(1, 0, 0, 38)
+		totalMoneyLbl.Position = UDim2.new(0, 0, 0.30, 0)
+		totalMoneyLbl.BackgroundTransparency = 1
+		totalMoneyLbl.TextColor3 = Color3.fromRGB(255, 225, 90)
+		totalMoneyLbl.Font = Enum.Font.GothamBold
+		totalMoneyLbl.TextSize = 24
+		totalMoneyLbl.Text = "Your Total Money: $0"
+		totalMoneyLbl.Parent = frame
+
+		local earnedLbl = Instance.new("TextLabel")
+		earnedLbl.Name = "TotalEarnedLabel"
+		earnedLbl.Size = UDim2.new(1, 0, 0, 48)
+		earnedLbl.Position = UDim2.new(0, 0, 0.36, 0)
+		earnedLbl.BackgroundTransparency = 1
+		earnedLbl.TextColor3 = Color3.fromRGB(65, 220, 120)
+		earnedLbl.Font = Enum.Font.GothamBold
+		earnedLbl.TextSize = 30
+		earnedLbl.Text = "Total Earned: $0"
+		earnedLbl.Parent = frame
+
+		local rateLbl = Instance.new("TextLabel")
+		rateLbl.Name = "RateLabel"
+		rateLbl.Size = UDim2.new(1, 0, 0, 34)
+		rateLbl.Position = UDim2.new(0, 0, 0.42, 0)
+		rateLbl.BackgroundTransparency = 1
+		rateLbl.TextColor3 = Color3.fromRGB(130, 210, 255)
+		rateLbl.Font = Enum.Font.GothamSemibold
+		rateLbl.TextSize = 20
+		rateLbl.Text = "Est. Per Minute: $0/min"
+		rateLbl.Parent = frame
+
+		local statusLabel = Instance.new("TextLabel")
+		statusLabel.Size = UDim2.new(1, 0, 0, 32)
+		statusLabel.Position = UDim2.new(0, 0, 0.47, 0)
+		statusLabel.BackgroundTransparency = 1
+		statusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+		statusLabel.Font = Enum.Font.Gotham
+		statusLabel.TextSize = 17
+		statusLabel.Text = "Money Generator Running..."
+		statusLabel.Parent = frame
+
+		local stopBtn = Instance.new("TextButton")
+		stopBtn.Name = "StopButton"
+		stopBtn.Size = UDim2.new(0, 240, 0, 52)
+		stopBtn.Position = UDim2.new(0.5, -120, 0.55, 0)
+		stopBtn.BackgroundColor3 = Color3.fromRGB(190, 35, 35)
+		stopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		stopBtn.Font = Enum.Font.GothamBold
+		stopBtn.TextSize = 20
+		stopBtn.Text = "STOP"
+		stopBtn.BorderSizePixel = 0
+		stopBtn.Parent = frame
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 8)
+		corner.Parent = stopBtn
+
+		local placed = false
+		if gethui then
+			local ok = pcall(function()
+				gui.Parent = gethui()
+				placed = true
+			end)
+		end
+		if not placed and syn and syn.protect_gui then
+			pcall(function()
+				syn.protect_gui(gui)
+				gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+				placed = true
+			end)
+		end
+		if not placed then
+			gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+		end
+
+		blackScreenGui = gui
+		stopOverlayBtn = stopBtn
+		overlayPlayerLabel = playerLbl
+		overlayTotalMoneyLabel = totalMoneyLbl
+		overlayEarnedLabel = earnedLbl
+		overlayRateLabel = rateLbl
+
+		UpdateCashDisplay()
+
+		stopBtn.MouseButton1Click:Connect(function()
+			if type(getgenv().SRT_IceBoxStop) == "function" then
+				pcall(getgenv().SRT_IceBoxStop)
+			end
+		end)
+	else
+		overlayRateLabel = nil
+		overlayEarnedLabel = nil
+		overlayTotalMoneyLabel = nil
+		overlayPlayerLabel = nil
+		stopOverlayBtn = nil
+		if blackScreenGui then
+			blackScreenGui:Destroy()
+			blackScreenGui = nil
+		end
+	end
+end
+
+local function TeleportTo(targetCF, allowDuringStop)
+	local _, root, hum = GetCharacter()
+	if not root or not hum then
+		return false
+	end
+
+	if type(getgenv().FastTP) == "function" then
+		local ok = pcall(getgenv().FastTP, targetCF)
+		if ok then
+			return true
+		end
+	end
+
+	pcall(function()
+		hum.Sit = false
+		if hum.SeatPart then
+			hum.SeatPart = nil
+		end
+	end)
+
+	getgenv().SwimMethod = true
+
+	pcall(function()
+		hum:ChangeState(Enum.HumanoidStateType.FallingDown)
+	end)
+
+	local start = os.clock()
+	repeat
+		task.wait()
+	until (not allowDuringStop and not moneyRunning)
+		or not LocalPlayer:GetAttribute("LastACPos")
+		or (os.clock() - start) > 1.5
+
+	if root.Parent then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		root.CFrame = targetCF
+	end
+
+	pcall(function()
+		hum:ChangeState(Enum.HumanoidStateType.Running)
+	end)
+
+	getgenv().SwimMethod = false
+	return true
+end
+
+local cachedPrompt
+local lastPromptScan = 0
+
+local function FindNearestPrompt(force)
+	local now = os.clock()
+	if not force and cachedPrompt and cachedPrompt.Parent and cachedPrompt.Enabled and (now - lastPromptScan) < 2 then
+		return cachedPrompt
+	end
+
+	lastPromptScan = now
+	local _, root = GetCharacter()
+	if not root then return cachedPrompt end
+
+	local searchRoot = Workspace:FindFirstChild("GameStuff") or Workspace
+	local nearest
+	local nearestDistance = math.huge
+
+	for _, obj in ipairs(searchRoot:GetDescendants()) do
+		if obj:IsA("ProximityPrompt") and obj.Enabled then
+			local parent = obj.Parent
+			local part = parent and parent:IsA("Attachment") and parent.Parent or parent
+
+			if part and part:IsA("BasePart") then
+				local dist = (root.Position - part.Position).Magnitude
+				if dist < nearestDistance then
+					nearestDistance = dist
+					nearest = obj
+				end
+			end
+		end
+	end
+
+	cachedPrompt = nearest or cachedPrompt
+	return cachedPrompt
+end
+
+local cachedTargetPart
+local function GetTargetPart()
+	if cachedTargetPart and cachedTargetPart.Parent then
+		return cachedTargetPart
+	end
+
+	local ok, result = pcall(function()
+		return Workspace.GameStuff.Jobs.BoxJob.DeliverySystem
+			.DontDeleteTheseObjects.TargetPart
+	end)
+	if ok and result then
+		cachedTargetPart = result
+		return result
+	end
+end
+
+-- ==========================================
+-- INFINITE STAMINA (workspace.<LocalPlayer.Name>.Running.Stamina)
+-- ==========================================
+local infStaminaEnabled = false
+local cachedStaminaFolder
+local cachedStaminaParent
+
+local function GetStaminaFolder()
+	local playerFolder = Workspace:FindFirstChild(LocalPlayer.Name)
+	if not playerFolder then return end
+
+	local runningFolder = playerFolder:FindFirstChild("Running")
+	if not runningFolder then return end
+
+	local staminaFolder = runningFolder:FindFirstChild("Stamina")
+	if staminaFolder then
+		return staminaFolder, runningFolder
+	end
+end
+
+local function SetInfiniteStamina(enabled)
+	infStaminaEnabled = enabled
+
+	if enabled then
+		local folder, parent = GetStaminaFolder()
+		if folder and parent then
+			cachedStaminaFolder = folder
+			cachedStaminaParent = parent
+			pcall(function()
+				folder.Parent = nil
+			end)
+			Notify("Infinite Stamina ON (removed " .. LocalPlayer.Name .. ".Running.Stamina).", 3, "check")
+		else
+			Notify("Stamina folder not found under workspace." .. LocalPlayer.Name .. ".Running.", 3, "alert-triangle")
+		end
+	else
+		if cachedStaminaFolder and cachedStaminaParent then
+			pcall(function()
+				cachedStaminaFolder.Parent = cachedStaminaParent
+			end)
+			Notify("Infinite Stamina OFF (restored Stamina folder).", 3, "x")
+		end
+	end
+end
+
+TrackConn(LocalPlayer.CharacterAdded:Connect(function()
+	task.wait(0.35)
+	if infStaminaEnabled then
+		SetInfiniteStamina(true)
+	end
+end))
+
+-- ==========================================
+-- FLY STATE
+-- ==========================================
+local flyEnabled, flyConnections = false, {}
+local flyVelocity, flyGyro, flySeat, flyAnimTrack
+local flySpeedMultiplier = 80
+local move = { W = false, A = false, S = false, D = false, Space = false, Shift = false }
+
+local function setNoclip(character, state)
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.CanCollide = not state
+		end
+	end
+end
+
+local function cleanupFly()
+	for _, conn in ipairs(flyConnections) do
+		if conn and conn.Disconnect then conn:Disconnect() end
+	end
+	flyConnections = {}
+
+	if flyVelocity then pcall(function() flyVelocity:Destroy() end); flyVelocity = nil end
+	if flyGyro then pcall(function() flyGyro:Destroy() end); flyGyro = nil end
+	if flySeat then pcall(function() flySeat:Destroy() end); flySeat = nil end
+	if flyAnimTrack then
+		pcall(function() flyAnimTrack:Stop(); flyAnimTrack:Destroy() end)
+		flyAnimTrack = nil
+	end
+
+	local char = LocalPlayer.Character
+	if char then
+		setNoclip(char, false)
+		for _, child in ipairs(char:GetChildren()) do
+			if child:IsA("Weld") or child:IsA("WeldConstraint") then
+				if child.Name == "FlyWeld" then
+					pcall(function() child:Destroy() end)
+				end
+			end
+		end
+		local humanoid = char:FindFirstChildWhichIsA("Humanoid")
+		local hrp = char:FindFirstChild("HumanoidRootPart")
+		if humanoid and hrp then
+			pcall(function()
+				humanoid.PlatformStand = false
+				humanoid.Sit = false
+				humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+				task.wait(0.05)
+				humanoid:ChangeState(Enum.HumanoidStateType.Running)
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				hrp.AssemblyAngularVelocity = Vector3.zero
+			end)
+		end
+	end
+end
+
+local function setupFly()
+	cleanupFly()
+
+	local char = LocalPlayer.Character
+	local humanoid = char and char:FindFirstChildWhichIsA("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not hrp then return end
+
+	setNoclip(char, true)
+	getgenv().SwimMethod = true
+
+	local anim = Instance.new("Animation")
+	anim.AnimationId = "rbxassetid://70447345247039"
+	local okAnim, track = pcall(function()
+		return humanoid:LoadAnimation(anim)
+	end)
+	if okAnim and track then
+		flyAnimTrack = track
+		flyAnimTrack.Looped = true
+		pcall(function() flyAnimTrack:Play() end)
+	end
+
+	local seat = Instance.new("VehicleSeat")
+	seat.Name = "FlySeat"
+	seat.Anchored = false
+	seat.CanCollide = false
+	seat.Transparency = 1
+	seat.Parent = Workspace
+	seat.CFrame = hrp.CFrame * CFrame.new(0, -3, 0)
+
+	local weld = Instance.new("Weld")
+	weld.Name = "FlyWeld"
+	weld.Part0 = seat
+	weld.Part1 = hrp
+	weld.C0 = CFrame.new(0, 3, 0)
+	weld.Parent = seat
+	pcall(function() seat:Sit(humanoid) end)
+
+	flyVelocity = Instance.new("BodyVelocity")
+	flyVelocity.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+	flyVelocity.Velocity = Vector3.zero
+	flyVelocity.Parent = hrp
+
+	flyGyro = Instance.new("BodyGyro")
+	flyGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+	flyGyro.P = 50000
+	flyGyro.D = 1000
+	flyGyro.CFrame = hrp.CFrame
+	flyGyro.Parent = hrp
+	flySeat = seat
+
+	table.insert(flyConnections, UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed then return end
+		if input.KeyCode == Enum.KeyCode.W then move.W = true
+		elseif input.KeyCode == Enum.KeyCode.A then move.A = true
+		elseif input.KeyCode == Enum.KeyCode.S then move.S = true
+		elseif input.KeyCode == Enum.KeyCode.D then move.D = true
+		elseif input.KeyCode == Enum.KeyCode.Space then move.Space = true
+		elseif input.KeyCode == Enum.KeyCode.LeftShift then move.Shift = true end
+	end))
+
+	table.insert(flyConnections, UserInputService.InputEnded:Connect(function(input)
+		if input.KeyCode == Enum.KeyCode.W then move.W = false
+		elseif input.KeyCode == Enum.KeyCode.A then move.A = false
+		elseif input.KeyCode == Enum.KeyCode.S then move.S = false
+		elseif input.KeyCode == Enum.KeyCode.D then move.D = false
+		elseif input.KeyCode == Enum.KeyCode.Space then move.Space = false
+		elseif input.KeyCode == Enum.KeyCode.LeftShift then move.Shift = false end
+	end))
+
+	table.insert(flyConnections, RunService.Stepped:Connect(function()
+		if _SRT_Active and flyEnabled and not returningFromFarm and char then
+			setNoclip(char, true)
+		end
+	end))
+
+	table.insert(flyConnections, RunService.RenderStepped:Connect(function()
+		if not _SRT_Active or not flyEnabled or returningFromFarm or not flyVelocity or not flyGyro then return end
+
+		local camCF = Workspace.CurrentCamera.CFrame
+		local _, yRot = camCF:ToOrientation()
+		local uprightRot = CFrame.Angles(0, yRot, 0)
+		local flatCamCF = CFrame.new(camCF.Position) * uprightRot
+		local velocity =
+			camCF:VectorToWorldSpace(flatCamCF:VectorToObjectSpace(humanoid.MoveDirection))
+			* flySpeedMultiplier
+
+		if move.Space or humanoid.Jump then
+			velocity += Vector3.new(0, flySpeedMultiplier, 0)
+		end
+		if move.Shift then
+			velocity -= Vector3.new(0, flySpeedMultiplier, 0)
+		end
+
+		flyVelocity.Velocity = velocity
+		flyGyro.CFrame = uprightRot
+	end))
+end
+
+-- ==========================================
+-- STOP EVERYTHING FUNCTION (SWIM + LASTAC RETURN)
+-- ==========================================
+local function StopAll()
+	local wasRunning = moneyRunning or moneyGenEnabled
+	moneyRunning = false
+	moneyGenEnabled = false
+
+	DisconnectCashListeners()
+	UpdateCashDisplay()
+	SetBlackScreen(false)
+
+	if stopConn then
+		stopConn:Disconnect()
+		stopConn = nil
+	end
+
+	local wasFlying = flyEnabled
+	if flyVelocity or flyGyro or flySeat then
+		cleanupFly()
+	end
+
+	if wasRunning and originalCFrame then
+		local returnCF = originalCFrame
+		originalCFrame = nil
+		returningFromFarm = true
+
+		task.spawn(function()
+			local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+			local hrp = char:WaitForChild("HumanoidRootPart", 5)
+			if hrp then
+				TeleportTo(returnCF, true)
+			end
+			returningFromFarm = false
+
+			if wasFlying and flyEnabled then
+				task.wait(0.15)
+				setupFly()
+			else
+				getgenv().SwimMethod = false
+			end
+		end)
+	else
+		getgenv().SwimMethod = false
+	end
+end
+
+if type(getgenv().SRT_IceBoxStop) == "function" then
+	pcall(getgenv().SRT_IceBoxStop)
+end
+getgenv().SRT_IceBoxStop = StopAll
+
+-- ==========================================
+-- 1. MAIN TAB (LEFT: INFINITE STAMINA | RIGHT: FLY)
+-- ==========================================
+local MainTab = Window:Tab({
+	Name = "Main",
+	Icon = "house"
+})
+
+local MainSub = MainTab:SubSection({
+	Name = "Movement & Stamina",
+	Default = true
+})
+
+local StaminaSec = MainSub:Section({
+	Name = "Stamina"
+})
+
+StaminaSec:Toggle({
+	Name = "Infinite Stamina",
+	Flag = "InfiniteStaminaToggle",
+	Default = false,
+	Callback = function(enabled)
+		SetInfiniteStamina(enabled)
+	end
+})
+
+local FlySec = MainSub:Section({
+	Name = "Fly",
+	Side = "Right"
+})
+
+FlySec:Toggle({
+	Name = "Fly",
+	Flag = "FlyToggle",
+	Default = false,
+	Callback = function(enabled)
+		flyEnabled = enabled
+		if enabled then
+			setupFly()
+			Notify("Fly Enabled!", 5, "check")
+		else
+			cleanupFly()
+			getgenv().SwimMethod = false
+			Notify("Fly Disabled!", 5, "x")
+		end
+	end
+})
+
+FlySec:Slider({
+	Name = "Fly Speed",
+	Min = 0,
+	Max = 300,
+	Default = flySpeedMultiplier,
+	Callback = function(value)
+		flySpeedMultiplier = value
+	end
+})
+
+-- ==========================================
+-- 2. AUTO FARM TAB (BELOW MAIN)
+-- ==========================================
+local AutoFarmTab = Window:Tab({
+	Name = "Auto Farm",
+	Icon = "dollar-sign"
+})
+
+local AutoFarmSub = AutoFarmTab:SubSection({
+	Name = "Auto Farm",
+	Default = true,
+	OneColumn = true
+})
+
+local MoneySection = AutoFarmSub:Section({
+	Name = "Generate Money"
+})
+
+if MoneySection.Paragraph then
+	earnedParagraph = MoneySection:Paragraph({
+		Title = "Earnings",
+		Content = "Your Total Money: $0\nTotal Earned: $0\nEst. Per Minute: $0/min"
+	})
+end
+
+local farmGeneration = 0
+
+MoneySection:Toggle({
+	Name = "Generate Money",
+	Flag = "MainGenerateMoney",
+	Default = false,
+	Callback = function(value)
+		if value then
+			if moneyRunning then return end
+
+			farmGeneration += 1
+			local myGen = farmGeneration
+
+			local _, startRoot = GetCharacter()
+			if startRoot then
+				originalCFrame = startRoot.CFrame
+			end
+
+			startingCash = GetPlayerCashValue()
+			currentCash = startingCash
+			sessionEarned = 0
+			cashPerMinute = 0
+			sessionStartTime = os.clock()
+
+			cachedPrompt = nil
+			cachedTargetPart = nil
+			moneyGenEnabled = true
+			moneyRunning = true
+			SetBlackScreen(true)
+			BindCashListeners()
+
+			if stopConn then stopConn:Disconnect() end
+			stopConn = UserInputService.InputBegan:Connect(function(input, gp)
+				if not gp and input.KeyCode == Enum.KeyCode.P then
+					StopAll()
+				end
+			end)
+
+			task.spawn(function()
+				TeleportTo(TARGET_CF, true)
+
+				while moneyRunning and moneyGenEnabled and farmGeneration == myGen do
+					local char, root = GetCharacter()
+					if char and root then
+						if (root.Position - TARGET_CF.Position).Magnitude > 25 then
+							TeleportTo(TARGET_CF, true)
+						end
+
+						local prompt = FindNearestPrompt(false)
+						if prompt and fireproximityprompt then
+							pcall(function() fireproximityprompt(prompt) end)
+							pcall(function() fireproximityprompt(prompt) end)
+						end
+
+						local target = GetTargetPart()
+						if target and target:IsA("BasePart") and firetouchinterest then
+							pcall(function()
+								firetouchinterest(root, target, 0)
+								firetouchinterest(root, target, 1)
+								firetouchinterest(root, target, 0)
+								firetouchinterest(root, target, 1)
+							end)
+						end
+					end
+
+					RunService.Heartbeat:Wait()
+				end
+			end)
+		else
+			farmGeneration += 1
+			StopAll()
+		end
+	end
+})
+
+Library:Notification({
+	Name = "Evenesce",
+	Description = "Loaded. Press RightCTRL to toggle the menu.",
+	Icon = "check",
+	Duration = 6
+})
