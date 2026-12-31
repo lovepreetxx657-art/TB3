@@ -1,7 +1,12 @@
 local Players = cloneref and cloneref(game:GetService("Players")) or game:GetService("Players")
 local RunService = cloneref and cloneref(game:GetService("RunService")) or game:GetService("RunService")
 local UserInputService = cloneref and cloneref(game:GetService("UserInputService")) or game:GetService("UserInputService")
+local Lighting = cloneref and cloneref(game:GetService("Lighting")) or game:GetService("Lighting")
+local TeleportService = cloneref and cloneref(game:GetService("TeleportService")) or game:GetService("TeleportService")
+local HttpService = cloneref and cloneref(game:GetService("HttpService")) or game:GetService("HttpService")
+local ProximityPromptService = cloneref and cloneref(game:GetService("ProximityPromptService")) or game:GetService("ProximityPromptService")
 local Workspace = workspace
+local Camera = Workspace.CurrentCamera
 
 local LocalPlayer = Players.LocalPlayer
 local TARGET_CF = CFrame.new(-521, 692, 216)
@@ -33,11 +38,20 @@ local function Notify(desc, duration, icon)
 	end
 end
 
+local function SafeAdd(parent, method, opts)
+	if not parent or type(parent[method]) ~= "function" then return nil end
+	local ok, res = pcall(parent[method], parent, opts)
+	if ok then return res end
+	return nil
+end
+
 -- ==========================================
 -- SHARED STATE & CLEANUP
 -- ==========================================
 local _SRT_Active = true
 local connections = {}
+local uiAccentColor = Color3.fromRGB(220, 45, 45)
+local fallThread = nil
 
 local function TrackConn(conn)
 	table.insert(connections, conn)
@@ -50,6 +64,9 @@ local returningFromFarm = false
 local stopConn
 local originalCFrame
 
+getgenv().OldPos = getgenv().OldPos or nil
+getgenv().FPDH = Workspace.FallenPartsDestroyHeight
+
 -- High-precision session profit & rate tracking
 local startingCash
 local currentCash
@@ -58,7 +75,7 @@ local sessionStartTime = 0
 local cashPerMinute = 0
 local earnedParagraph
 
--- Cash change listener (sub-frame / ~0.1s reaction) + fast poll fallback
+-- Cash change listener
 local cashValueObj
 local cashChangedConn
 local statsAddedConn
@@ -72,6 +89,50 @@ local overlayTotalMoneyLabel
 local overlayEarnedLabel
 local overlayRateLabel
 
+-- Player tab state
+local selectedPlayerName = nil
+local spectatingEnabled = false
+local spectateConn
+local playerDropdown
+
+-- Top-right inspected player money HUD (auto-hides after 3 seconds)
+local inspectMoneyGui
+local inspectMoneyLabel
+local inspectMoneyNameLabel
+local inspectMoneyToken = 0
+
+-- Visibles / ESP state
+local visiblesConfig = {
+	Enabled = false,
+	Names = true,
+	Distance = true,
+	Healthbar = true,
+	HealthText = true,
+	CornerBoxes = true,
+	Chams = true,
+	Weapon = true,
+	Tracers = false,
+	MaxDistance = 5000,
+}
+local activeVisiblesESP = {}
+local visiblesGui
+local visiblesRenderConn
+local visiblesTracersMap = {}
+local hasDrawing = pcall(function() return Drawing.new end)
+
+-- Noclip & Clone Fly state
+local noclipEnabled = false
+local noclipConn
+local flyEnabled = false
+local flyConnections = {}
+local flyClone = nil
+local flyCloneRoot = nil
+local flyCloneHum = nil
+local flyCloneCF = nil
+local flyStopToken = 0
+local flySpeedMultiplier = 80
+local move = { Space = false, Shift = false }
+
 local function GetCharacter()
 	local char = LocalPlayer.Character
 	if not char then return end
@@ -79,6 +140,28 @@ local function GetCharacter()
 	return char,
 		char:FindFirstChild("HumanoidRootPart"),
 		char:FindFirstChildOfClass("Humanoid")
+end
+
+local function JumpAfterTeleport(hum)
+	if not hum then
+		local _, _, h = GetCharacter()
+		hum = h
+	end
+	if not hum then return end
+	pcall(function()
+		hum.Sit = false
+		if hum.SeatPart then hum.SeatPart = nil end
+		hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+		hum.Jump = true
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+	end)
+end
+
+local function GetSelectedPlayer()
+	if not selectedPlayerName then return nil end
+	local plr = Players:FindFirstChild(selectedPlayerName)
+	if plr and plr ~= LocalPlayer then return plr end
+	return nil
 end
 
 local function FormatMoney(amount)
@@ -92,17 +175,26 @@ local function FormatMoney(amount)
 	return sign .. "$" .. formatted
 end
 
-local function GetCashValueObject()
-	local stats = LocalPlayer:FindFirstChild("stats") or LocalPlayer:FindFirstChild("leaderstats")
+local function GetCashValueObjectFor(targetPlayer)
+	if not targetPlayer then return end
+	local stats = targetPlayer:FindFirstChild("stats") or targetPlayer:FindFirstChild("leaderstats")
 	if not stats then return end
 	return stats:FindFirstChild("Cash") or stats:FindFirstChild("cash") or stats:FindFirstChild("Money")
 end
 
-local function GetPlayerCashValue()
-	local cash = GetCashValueObject()
+local function GetCashValueObject()
+	return GetCashValueObjectFor(LocalPlayer)
+end
+
+local function GetPlayerCashValueFor(targetPlayer)
+	local cash = GetCashValueObjectFor(targetPlayer)
 	if cash and typeof(cash.Value) == "number" then
 		return cash.Value
 	end
+end
+
+local function GetPlayerCashValue()
+	return GetPlayerCashValueFor(LocalPlayer)
 end
 
 local function UpdateCashDisplay()
@@ -128,9 +220,7 @@ local function UpdateCashDisplay()
 		cashPerMinute = 0
 	end
 
-	local totalMoneyText
-	local earnedText
-	local rateText
+	local totalMoneyText, earnedText, rateText
 	if cashVal ~= nil then
 		totalMoneyText = "Your Total Money: " .. FormatMoney(cashVal)
 		earnedText = "Total Earned: " .. FormatMoney(sessionEarned)
@@ -141,36 +231,132 @@ local function UpdateCashDisplay()
 		rateText = "Est. Per Minute: $0/min"
 	end
 
-	if overlayTotalMoneyLabel and overlayTotalMoneyLabel.Parent then
-		overlayTotalMoneyLabel.Text = totalMoneyText
-	end
-	if overlayEarnedLabel and overlayEarnedLabel.Parent then
-		overlayEarnedLabel.Text = earnedText
-	end
-	if overlayRateLabel and overlayRateLabel.Parent then
-		overlayRateLabel.Text = rateText
-	end
+	if overlayTotalMoneyLabel and overlayTotalMoneyLabel.Parent then overlayTotalMoneyLabel.Text = totalMoneyText end
+	if overlayEarnedLabel and overlayEarnedLabel.Parent then overlayEarnedLabel.Text = earnedText end
+	if overlayRateLabel and overlayRateLabel.Parent then overlayRateLabel.Text = rateText end
 
 	if earnedParagraph and earnedParagraph.Set then
-		pcall(function()
-			earnedParagraph:Set(totalMoneyText .. "\n" .. earnedText .. "\n" .. rateText)
-		end)
+		pcall(function() earnedParagraph:Set(totalMoneyText .. "\n" .. earnedText .. "\n" .. rateText) end)
 	end
 end
 
+local function AttachGui(gui)
+	local placed = false
+	if gethui then
+		local ok = pcall(function()
+			gui.Parent = gethui()
+			placed = true
+		end)
+	end
+	if not placed and syn and syn.protect_gui then
+		pcall(function()
+			syn.protect_gui(gui)
+			gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+			placed = true
+		end)
+	end
+	if not placed then
+		gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+	end
+end
+
+local function DestroyInspectMoneyGui()
+	if inspectMoneyGui then
+		pcall(function() inspectMoneyGui:Destroy() end)
+		inspectMoneyGui, inspectMoneyLabel, inspectMoneyNameLabel = nil, nil, nil
+	end
+end
+
+local function ShowSelectedPlayerMoneyTopRight()
+	local target = GetSelectedPlayer()
+	if not target then
+		Notify("Select a valid player first.", 3, "alert-triangle")
+		return
+	end
+
+	inspectMoneyToken += 1
+	local myToken = inspectMoneyToken
+	local cashVal = GetPlayerCashValueFor(target)
+	local text = cashVal ~= nil and ("Total Money: " .. FormatMoney(cashVal)) or "Total Money: Cash not found"
+
+	if not inspectMoneyGui or not inspectMoneyGui.Parent then
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "SRT_PlayerMoneyHUD"
+		gui.ResetOnSpawn = false
+		gui.IgnoreGuiInset = true
+		gui.DisplayOrder = 2147483640
+
+		local frame = Instance.new("Frame")
+		frame.Size = UDim2.new(0, 290, 0, 74)
+		frame.Position = UDim2.new(1, -306, 0, 16)
+		frame.BackgroundColor3 = Color3.fromRGB(16, 16, 18)
+		frame.BackgroundTransparency = 0.08
+		frame.BorderSizePixel = 0
+		frame.Parent = gui
+		Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Color3.fromRGB(65, 220, 120)
+		stroke.Thickness = 1
+		stroke.Parent = frame
+
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.new(1, -36, 0, 22)
+		title.Position = UDim2.new(0, 12, 0, 8)
+		title.BackgroundTransparency = 1
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		title.Font = Enum.Font.GothamBold
+		title.TextSize = 13
+		title.TextColor3 = Color3.fromRGB(180, 180, 190)
+		title.Text = target.Name
+		title.Parent = frame
+
+		local moneyLbl = Instance.new("TextLabel")
+		moneyLbl.Size = UDim2.new(1, -24, 0, 30)
+		moneyLbl.Position = UDim2.new(0, 12, 0, 32)
+		moneyLbl.BackgroundTransparency = 1
+		moneyLbl.TextXAlignment = Enum.TextXAlignment.Left
+		moneyLbl.Font = Enum.Font.GothamBold
+		moneyLbl.TextSize = 16
+		moneyLbl.TextColor3 = Color3.fromRGB(255, 225, 90)
+		moneyLbl.Text = text
+		moneyLbl.Parent = frame
+
+		local closeBtn = Instance.new("TextButton")
+		closeBtn.Size = UDim2.new(0, 24, 0, 24)
+		closeBtn.Position = UDim2.new(1, -30, 0, 6)
+		closeBtn.BackgroundColor3 = Color3.fromRGB(160, 35, 35)
+		closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		closeBtn.Font = Enum.Font.GothamBold
+		closeBtn.TextSize = 13
+		closeBtn.Text = "X"
+		closeBtn.BorderSizePixel = 0
+		closeBtn.Parent = frame
+		Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+
+		closeBtn.MouseButton1Click:Connect(function()
+			inspectMoneyToken += 1
+			DestroyInspectMoneyGui()
+		end)
+
+		AttachGui(gui)
+		inspectMoneyGui, inspectMoneyLabel, inspectMoneyNameLabel = gui, moneyLbl, title
+	else
+		if inspectMoneyNameLabel then inspectMoneyNameLabel.Text = target.Name end
+		if inspectMoneyLabel then inspectMoneyLabel.Text = text end
+	end
+
+	task.delay(3, function()
+		if _SRT_Active and inspectMoneyToken == myToken then
+			DestroyInspectMoneyGui()
+		end
+	end)
+end
+
 local function DisconnectCashListeners()
-	if cashChangedConn then
-		cashChangedConn:Disconnect()
-		cashChangedConn = nil
-	end
-	if statsAddedConn then
-		statsAddedConn:Disconnect()
-		statsAddedConn = nil
-	end
-	if cashWatchThread then
-		task.cancel(cashWatchThread)
-		cashWatchThread = nil
-	end
+	if cashChangedConn then cashChangedConn:Disconnect(); cashChangedConn = nil end
+	if statsAddedConn then statsAddedConn:Disconnect(); statsAddedConn = nil end
+	if cashWatchThread then task.cancel(cashWatchThread); cashWatchThread = nil end
 	cashValueObj = nil
 end
 
@@ -178,16 +364,11 @@ local function BindCashListeners()
 	DisconnectCashListeners()
 
 	local function attachToCash(cashObj)
-		if cashChangedConn then
-			cashChangedConn:Disconnect()
-			cashChangedConn = nil
-		end
+		if cashChangedConn then cashChangedConn:Disconnect(); cashChangedConn = nil end
 		cashValueObj = cashObj
 		if cashObj and cashObj:IsA("ValueBase") then
 			cashChangedConn = cashObj.Changed:Connect(function()
-				if moneyRunning and moneyGenEnabled then
-					UpdateCashDisplay()
-				end
+				if moneyRunning and moneyGenEnabled then UpdateCashDisplay() end
 			end)
 		end
 	end
@@ -205,13 +386,10 @@ local function BindCashListeners()
 	attachToCash(GetCashValueObject())
 	UpdateCashDisplay()
 
-	-- Fast 0.1s watcher so rate & cash stay accurate even if replication skips .Changed
 	cashWatchThread = task.spawn(function()
 		while moneyRunning and moneyGenEnabled do
 			local currentObj = GetCashValueObject()
-			if currentObj ~= cashValueObj then
-				attachToCash(currentObj)
-			end
+			if currentObj ~= cashValueObj then attachToCash(currentObj) end
 			UpdateCashDisplay()
 			task.wait(0.1)
 		end
@@ -222,9 +400,7 @@ local function SetBlackScreen(enabled)
 	if enabled then
 		if blackScreenGui and blackScreenGui.Parent then
 			blackScreenGui.Enabled = true
-			if overlayPlayerLabel then
-				overlayPlayerLabel.Text = "Player: " .. LocalPlayer.Name
-			end
+			if overlayPlayerLabel then overlayPlayerLabel.Text = "Player: " .. LocalPlayer.Name end
 			UpdateCashDisplay()
 			return
 		end
@@ -234,21 +410,16 @@ local function SetBlackScreen(enabled)
 		gui.ResetOnSpawn = false
 		gui.IgnoreGuiInset = true
 		gui.DisplayOrder = 2147483647
-		gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 		gui.Enabled = true
 
 		local frame = Instance.new("Frame")
-		frame.Name = "Backdrop"
 		frame.Size = UDim2.fromScale(1, 1)
-		frame.Position = UDim2.fromScale(0, 0)
 		frame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-		frame.BackgroundTransparency = 0
 		frame.Active = true
 		frame.BorderSizePixel = 0
 		frame.Parent = gui
 
 		local playerLbl = Instance.new("TextLabel")
-		playerLbl.Name = "PlayerLabel"
 		playerLbl.Size = UDim2.new(1, 0, 0, 28)
 		playerLbl.Position = UDim2.new(0, 0, 0.25, 0)
 		playerLbl.BackgroundTransparency = 1
@@ -259,7 +430,6 @@ local function SetBlackScreen(enabled)
 		playerLbl.Parent = frame
 
 		local totalMoneyLbl = Instance.new("TextLabel")
-		totalMoneyLbl.Name = "TotalMoneyLabel"
 		totalMoneyLbl.Size = UDim2.new(1, 0, 0, 38)
 		totalMoneyLbl.Position = UDim2.new(0, 0, 0.30, 0)
 		totalMoneyLbl.BackgroundTransparency = 1
@@ -270,7 +440,6 @@ local function SetBlackScreen(enabled)
 		totalMoneyLbl.Parent = frame
 
 		local earnedLbl = Instance.new("TextLabel")
-		earnedLbl.Name = "TotalEarnedLabel"
 		earnedLbl.Size = UDim2.new(1, 0, 0, 48)
 		earnedLbl.Position = UDim2.new(0, 0, 0.36, 0)
 		earnedLbl.BackgroundTransparency = 1
@@ -281,7 +450,6 @@ local function SetBlackScreen(enabled)
 		earnedLbl.Parent = frame
 
 		local rateLbl = Instance.new("TextLabel")
-		rateLbl.Name = "RateLabel"
 		rateLbl.Size = UDim2.new(1, 0, 0, 34)
 		rateLbl.Position = UDim2.new(0, 0, 0.42, 0)
 		rateLbl.BackgroundTransparency = 1
@@ -291,18 +459,7 @@ local function SetBlackScreen(enabled)
 		rateLbl.Text = "Est. Per Minute: $0/min"
 		rateLbl.Parent = frame
 
-		local statusLabel = Instance.new("TextLabel")
-		statusLabel.Size = UDim2.new(1, 0, 0, 32)
-		statusLabel.Position = UDim2.new(0, 0, 0.47, 0)
-		statusLabel.BackgroundTransparency = 1
-		statusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
-		statusLabel.Font = Enum.Font.Gotham
-		statusLabel.TextSize = 17
-		statusLabel.Text = "Money Generator Running..."
-		statusLabel.Parent = frame
-
 		local stopBtn = Instance.new("TextButton")
-		stopBtn.Name = "StopButton"
 		stopBtn.Size = UDim2.new(0, 240, 0, 52)
 		stopBtn.Position = UDim2.new(0.5, -120, 0.55, 0)
 		stopBtn.BackgroundColor3 = Color3.fromRGB(190, 35, 35)
@@ -312,101 +469,110 @@ local function SetBlackScreen(enabled)
 		stopBtn.Text = "STOP"
 		stopBtn.BorderSizePixel = 0
 		stopBtn.Parent = frame
+		Instance.new("UICorner", stopBtn).CornerRadius = UDim.new(0, 8)
 
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 8)
-		corner.Parent = stopBtn
-
-		local placed = false
-		if gethui then
-			local ok = pcall(function()
-				gui.Parent = gethui()
-				placed = true
-			end)
-		end
-		if not placed and syn and syn.protect_gui then
-			pcall(function()
-				syn.protect_gui(gui)
-				gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
-				placed = true
-			end)
-		end
-		if not placed then
-			gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
-		end
-
-		blackScreenGui = gui
-		stopOverlayBtn = stopBtn
-		overlayPlayerLabel = playerLbl
-		overlayTotalMoneyLabel = totalMoneyLbl
-		overlayEarnedLabel = earnedLbl
-		overlayRateLabel = rateLbl
-
+		AttachGui(gui)
+		blackScreenGui, stopOverlayBtn = gui, stopBtn
+		overlayPlayerLabel, overlayTotalMoneyLabel, overlayEarnedLabel, overlayRateLabel = playerLbl, totalMoneyLbl, earnedLbl, rateLbl
 		UpdateCashDisplay()
 
 		stopBtn.MouseButton1Click:Connect(function()
-			if type(getgenv().SRT_IceBoxStop) == "function" then
-				pcall(getgenv().SRT_IceBoxStop)
-			end
+			if type(getgenv().SRT_IceBoxStop) == "function" then pcall(getgenv().SRT_IceBoxStop) end
 		end)
 	else
-		overlayRateLabel = nil
-		overlayEarnedLabel = nil
-		overlayTotalMoneyLabel = nil
-		overlayPlayerLabel = nil
-		stopOverlayBtn = nil
-		if blackScreenGui then
-			blackScreenGui:Destroy()
-			blackScreenGui = nil
-		end
+		overlayRateLabel, overlayEarnedLabel, overlayTotalMoneyLabel, overlayPlayerLabel, stopOverlayBtn = nil, nil, nil, nil, nil
+		if blackScreenGui then blackScreenGui:Destroy(); blackScreenGui = nil end
 	end
 end
 
-local function TeleportTo(targetCF, allowDuringStop)
-	local _, root, hum = GetCharacter()
-	if not root or not hum then
-		return false
+-- ==========================================
+-- NOCLIP & BURST TELEPORT METHOD (+ JUMP)
+-- ==========================================
+local function setNoclip(character, state)
+	if not character then return end
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") then part.CanCollide = not state end
 	end
+end
+
+local function SetNoclipToggle(enabled)
+	noclipEnabled = enabled
+	if noclipConn then noclipConn:Disconnect(); noclipConn = nil end
+	if enabled then
+		noclipConn = TrackConn(RunService.Stepped:Connect(function()
+			if not _SRT_Active or not noclipEnabled then return end
+			local char = LocalPlayer.Character
+			if char then setNoclip(char, true) end
+		end))
+	else
+		local char = LocalPlayer.Character
+		if char and not flyEnabled then setNoclip(char, false) end
+	end
+end
+
+local function SpamTeleportBurst(targetCF, count, windowSeconds, jumpAfter)
+	if not targetCF then return end
+	local total = math.max(1, count or 100)
+	local window = math.max(0.05, windowSeconds or 1.0)
+	local startClock = os.clock()
+
+	for i = 1, total do
+		if not _SRT_Active then break end
+		local char, root, hum = GetCharacter()
+		if char and root and hum then
+			root.Anchored = false
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			pcall(function() char:PivotTo(targetCF) end)
+			root.CFrame = targetCF
+			pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+		end
+
+		local elapsed = os.clock() - startClock
+		local targetTime = (i / total) * window
+		if targetTime > elapsed then
+			RunService.Heartbeat:Wait()
+		end
+	end
+
+	if jumpAfter ~= false then
+		JumpAfterTeleport()
+	end
+end
+
+local function SwimTeleportTo(targetCF, allowDuringStop, jumpAfter)
+	local char, root, hum = GetCharacter()
+	if not char or not root or not hum then return false end
 
 	if type(getgenv().FastTP) == "function" then
-		local ok = pcall(getgenv().FastTP, targetCF)
-		if ok then
-			return true
-		end
+		pcall(getgenv().FastTP, targetCF)
 	end
 
+	getgenv().SwimMethod = true
+	setNoclip(char, true)
 	pcall(function()
 		hum.Sit = false
-		if hum.SeatPart then
-			hum.SeatPart = nil
-		end
-	end)
-
-	getgenv().SwimMethod = true
-
-	pcall(function()
+		if hum.SeatPart then hum.SeatPart = nil end
 		hum:ChangeState(Enum.HumanoidStateType.FallingDown)
 	end)
 
-	local start = os.clock()
-	repeat
-		task.wait()
-	until (not allowDuringStop and not moneyRunning)
-		or not LocalPlayer:GetAttribute("LastACPos")
-		or (os.clock() - start) > 1.5
+	-- 100x burst within 1.0s so destinations like Bank & Mask Store stick
+	SpamTeleportBurst(targetCF, 100, 1.0, false)
 
-	if root.Parent then
-		root.AssemblyLinearVelocity = Vector3.zero
-		root.AssemblyAngularVelocity = Vector3.zero
-		root.CFrame = targetCF
+	pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+	if not flyEnabled and not noclipEnabled then
+		setNoclip(char, false)
+		getgenv().SwimMethod = false
 	end
 
-	pcall(function()
-		hum:ChangeState(Enum.HumanoidStateType.Running)
-	end)
-
-	getgenv().SwimMethod = false
+	if jumpAfter ~= false then
+		JumpAfterTeleport(hum)
+	end
 	return true
+end
+
+local function TeleportTo(targetCF, allowDuringStop, jumpAfter)
+	return SwimTeleportTo(targetCF, allowDuringStop, jumpAfter)
 end
 
 local cachedPrompt
@@ -423,20 +589,15 @@ local function FindNearestPrompt(force)
 	if not root then return cachedPrompt end
 
 	local searchRoot = Workspace:FindFirstChild("GameStuff") or Workspace
-	local nearest
-	local nearestDistance = math.huge
+	local nearest, nearestDistance = nil, math.huge
 
 	for _, obj in ipairs(searchRoot:GetDescendants()) do
 		if obj:IsA("ProximityPrompt") and obj.Enabled then
 			local parent = obj.Parent
 			local part = parent and parent:IsA("Attachment") and parent.Parent or parent
-
 			if part and part:IsA("BasePart") then
 				local dist = (root.Position - part.Position).Magnitude
-				if dist < nearestDistance then
-					nearestDistance = dist
-					nearest = obj
-				end
+				if dist < nearestDistance then nearestDistance = dist; nearest = obj end
 			end
 		end
 	end
@@ -447,22 +608,15 @@ end
 
 local cachedTargetPart
 local function GetTargetPart()
-	if cachedTargetPart and cachedTargetPart.Parent then
-		return cachedTargetPart
-	end
-
+	if cachedTargetPart and cachedTargetPart.Parent then return cachedTargetPart end
 	local ok, result = pcall(function()
-		return Workspace.GameStuff.Jobs.BoxJob.DeliverySystem
-			.DontDeleteTheseObjects.TargetPart
+		return Workspace.GameStuff.Jobs.BoxJob.DeliverySystem.DontDeleteTheseObjects.TargetPart
 	end)
-	if ok and result then
-		cachedTargetPart = result
-		return result
-	end
+	if ok and result then cachedTargetPart = result; return result end
 end
 
 -- ==========================================
--- INFINITE STAMINA (workspace.<LocalPlayer.Name>.Running.Stamina)
+-- STAMINA, INSTANT E PROMPT, ANTI-FALL & ANTI-JUMP COOLDOWN
 -- ==========================================
 local infStaminaEnabled = false
 local cachedStaminaFolder
@@ -471,240 +625,646 @@ local cachedStaminaParent
 local function GetStaminaFolder()
 	local playerFolder = Workspace:FindFirstChild(LocalPlayer.Name)
 	if not playerFolder then return end
-
 	local runningFolder = playerFolder:FindFirstChild("Running")
 	if not runningFolder then return end
-
 	local staminaFolder = runningFolder:FindFirstChild("Stamina")
-	if staminaFolder then
-		return staminaFolder, runningFolder
-	end
+	if staminaFolder then return staminaFolder, runningFolder end
 end
 
 local function SetInfiniteStamina(enabled)
 	infStaminaEnabled = enabled
-
 	if enabled then
 		local folder, parent = GetStaminaFolder()
 		if folder and parent then
-			cachedStaminaFolder = folder
-			cachedStaminaParent = parent
-			pcall(function()
-				folder.Parent = nil
-			end)
-			Notify("Infinite Stamina ON (removed " .. LocalPlayer.Name .. ".Running.Stamina).", 3, "check")
+			cachedStaminaFolder, cachedStaminaParent = folder, parent
+			pcall(function() folder.Parent = nil end)
+			Notify("Infinite Stamina ON.", 3, "check")
 		else
-			Notify("Stamina folder not found under workspace." .. LocalPlayer.Name .. ".Running.", 3, "alert-triangle")
+			Notify("Stamina folder not found.", 3, "alert-triangle")
 		end
 	else
-		if cachedStaminaFolder and cachedStaminaParent then
-			pcall(function()
-				cachedStaminaFolder.Parent = cachedStaminaParent
-			end)
-			Notify("Infinite Stamina OFF (restored Stamina folder).", 3, "x")
+		local _, parent = GetStaminaFolder()
+		local targetParent = cachedStaminaParent or (Workspace:FindFirstChild(LocalPlayer.Name) and Workspace[LocalPlayer.Name]:FindFirstChild("Running")) or parent
+		if cachedStaminaFolder and targetParent then
+			pcall(function() cachedStaminaFolder.Parent = targetParent end)
+			Notify("Infinite Stamina OFF (restored Stamina folder).", 3, "check")
 		end
+	end
+end
+
+local instantPromptEnabled = false
+local promptHoldConn, promptKeyConn
+
+local function FirePromptNow(prompt)
+	if not prompt or not prompt:IsA("ProximityPrompt") or not prompt.Enabled then return end
+	pcall(function()
+		if fireproximityprompt then fireproximityprompt(prompt)
+		else prompt:InputHoldBegin(); task.defer(function() pcall(function() prompt:InputHoldEnd() end) end) end
+	end)
+end
+
+local function SetInstantPrompt(enabled)
+	instantPromptEnabled = enabled
+	if promptHoldConn then promptHoldConn:Disconnect(); promptHoldConn = nil end
+	if promptKeyConn then promptKeyConn:Disconnect(); promptKeyConn = nil end
+
+	if enabled then
+		promptHoldConn = TrackConn(ProximityPromptService.PromptButtonHoldBegan:Connect(function(prompt, plr)
+			if plr == LocalPlayer and instantPromptEnabled then FirePromptNow(prompt) end
+		end))
+		promptKeyConn = TrackConn(UserInputService.InputBegan:Connect(function(input, gp)
+			if gp or not instantPromptEnabled then return end
+			if input.KeyCode == Enum.KeyCode.E then
+				local prompt = FindNearestPrompt(true)
+				if prompt then FirePromptNow(prompt) end
+			end
+		end))
+		Notify("Instant Prompt ON (press E to fire).", 3, "check")
+	else
+		Notify("Instant Prompt OFF.", 3, "x")
+	end
+end
+
+local antiFallEnabled = false
+local antiFallConn
+
+local function SetAntiFallDamage(enabled)
+	antiFallEnabled = enabled
+	if antiFallConn then antiFallConn:Disconnect(); antiFallConn = nil end
+	if enabled then
+		antiFallConn = TrackConn(RunService.Heartbeat:Connect(function()
+			if not _SRT_Active or not antiFallEnabled then return end
+			local _, root, hum = GetCharacter()
+			if root and hum and root.AssemblyLinearVelocity.Y < -65 then
+				root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, -15, root.AssemblyLinearVelocity.Z)
+				pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false) end)
+			end
+		end))
+	else
+		local _, _, hum = GetCharacter()
+		if hum then pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true) end) end
+	end
+end
+
+local antiJumpCooldownEnabled = false
+local jumpReqConn, jumpStateConn
+
+local function SetAntiJumpCooldown(enabled)
+	antiJumpCooldownEnabled = enabled
+	if jumpReqConn then jumpReqConn:Disconnect(); jumpReqConn = nil end
+	if jumpStateConn then jumpStateConn:Disconnect(); jumpStateConn = nil end
+	if enabled then
+		jumpReqConn = TrackConn(UserInputService.JumpRequest:Connect(function()
+			if not _SRT_Active or not antiJumpCooldownEnabled then return end
+			local _, _, hum = GetCharacter()
+			if hum and hum.Health > 0 then
+				hum.Jump = true
+				pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+			end
+		end))
+		jumpStateConn = TrackConn(RunService.Heartbeat:Connect(function()
+			if not _SRT_Active or not antiJumpCooldownEnabled then return end
+			local _, _, hum = GetCharacter()
+			if hum then hum.UseJumpPower = true end
+		end))
 	end
 end
 
 TrackConn(LocalPlayer.CharacterAdded:Connect(function()
 	task.wait(0.35)
-	if infStaminaEnabled then
-		SetInfiniteStamina(true)
-	end
+	if infStaminaEnabled then SetInfiniteStamina(true) end
+	if antiFallEnabled then SetAntiFallDamage(true) end
+	if antiJumpCooldownEnabled then SetAntiJumpCooldown(true) end
 end))
 
 -- ==========================================
--- FLY STATE
+-- CLONE FLY (MOBILE JOYSTICK + CAMERA PITCH + MAX 200 + 0.5s SPAM TP + JUMP)
 -- ==========================================
-local flyEnabled, flyConnections = false, {}
-local flyVelocity, flyGyro, flySeat, flyAnimTrack
-local flySpeedMultiplier = 80
-local move = { W = false, A = false, S = false, D = false, Space = false, Shift = false }
+local function cleanupFly(teleportToCloneStop)
+	flyStopToken += 1
+	local myToken = flyStopToken
 
-local function setNoclip(character, state)
-	for _, part in ipairs(character:GetDescendants()) do
-		if part:IsA("BasePart") then
-			part.CanCollide = not state
-		end
-	end
-end
-
-local function cleanupFly()
 	for _, conn in ipairs(flyConnections) do
 		if conn and conn.Disconnect then conn:Disconnect() end
 	end
 	flyConnections = {}
 
-	if flyVelocity then pcall(function() flyVelocity:Destroy() end); flyVelocity = nil end
-	if flyGyro then pcall(function() flyGyro:Destroy() end); flyGyro = nil end
-	if flySeat then pcall(function() flySeat:Destroy() end); flySeat = nil end
-	if flyAnimTrack then
-		pcall(function() flyAnimTrack:Stop(); flyAnimTrack:Destroy() end)
-		flyAnimTrack = nil
+	local stopCF = flyCloneCF
+	flyCloneCF = nil
+
+	if flyClone then
+		pcall(function() flyClone:Destroy() end)
+		flyClone, flyCloneRoot, flyCloneHum = nil, nil, nil
 	end
 
-	local char = LocalPlayer.Character
-	if char then
-		setNoclip(char, false)
-		for _, child in ipairs(char:GetChildren()) do
-			if child:IsA("Weld") or child:IsA("WeldConstraint") then
-				if child.Name == "FlyWeld" then
-					pcall(function() child:Destroy() end)
-				end
-			end
-		end
-		local humanoid = char:FindFirstChildWhichIsA("Humanoid")
-		local hrp = char:FindFirstChild("HumanoidRootPart")
-		if humanoid and hrp then
+	local char, hrp, hum = GetCharacter()
+	if char and hrp then
+		hrp.Anchored = false
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		if hum then
 			pcall(function()
-				humanoid.PlatformStand = false
-				humanoid.Sit = false
-				humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-				task.wait(0.05)
-				humanoid:ChangeState(Enum.HumanoidStateType.Running)
-				hrp.AssemblyLinearVelocity = Vector3.zero
-				hrp.AssemblyAngularVelocity = Vector3.zero
+				hum.PlatformStand = false
+				hum:ChangeState(Enum.HumanoidStateType.GettingUp)
 			end)
 		end
+		if not noclipEnabled then setNoclip(char, false) end
+	end
+
+	if Camera and hum then
+		Camera.CameraType = Enum.CameraType.Custom
+		Camera.CameraSubject = hum
+	end
+
+	if teleportToCloneStop and stopCF then
+		task.spawn(function()
+			task.wait(0.05)
+			if not _SRT_Active or flyEnabled or flyStopToken ~= myToken then return end
+			SpamTeleportBurst(stopCF, 10, 0.5, true)
+		end)
 	end
 end
 
 local function setupFly()
-	cleanupFly()
+	cleanupFly(false)
 
-	local char = LocalPlayer.Character
-	local humanoid = char and char:FindFirstChildWhichIsA("Humanoid")
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if not humanoid or not hrp then return end
+	local char, hrp, hum = GetCharacter()
+	if not char or not hrp or not hum then return end
 
-	setNoclip(char, true)
-	getgenv().SwimMethod = true
+	local prevArchivable = char.Archivable
+	char.Archivable = true
+	local clone = char:Clone()
+	char.Archivable = prevArchivable
+	if not clone then return end
 
-	local anim = Instance.new("Animation")
-	anim.AnimationId = "rbxassetid://70447345247039"
-	local okAnim, track = pcall(function()
-		return humanoid:LoadAnimation(anim)
-	end)
-	if okAnim and track then
-		flyAnimTrack = track
-		flyAnimTrack.Looped = true
-		pcall(function() flyAnimTrack:Play() end)
+	clone.Name = "SRT_FlyClone"
+	for _, desc in ipairs(clone:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			desc.CanCollide = false
+			desc.Anchored = false
+			desc.Transparency = math.max(desc.Transparency, 0.25)
+		elseif desc:IsA("Script") or desc:IsA("LocalScript") then
+			desc:Destroy()
+		end
 	end
 
-	local seat = Instance.new("VehicleSeat")
-	seat.Name = "FlySeat"
-	seat.Anchored = false
-	seat.CanCollide = false
-	seat.Transparency = 1
-	seat.Parent = Workspace
-	seat.CFrame = hrp.CFrame * CFrame.new(0, -3, 0)
+	local cRoot = clone:FindFirstChild("HumanoidRootPart")
+	local cHum = clone:FindFirstChildOfClass("Humanoid")
+	if not cRoot or not cHum then clone:Destroy(); return end
 
-	local weld = Instance.new("Weld")
-	weld.Name = "FlyWeld"
-	weld.Part0 = seat
-	weld.Part1 = hrp
-	weld.C0 = CFrame.new(0, 3, 0)
-	weld.Parent = seat
-	pcall(function() seat:Sit(humanoid) end)
+	clone.Parent = Workspace
+	cRoot.CFrame = hrp.CFrame
+	flyClone, flyCloneRoot, flyCloneHum, flyCloneCF = clone, cRoot, cHum, hrp.CFrame
 
-	flyVelocity = Instance.new("BodyVelocity")
-	flyVelocity.MaxForce = Vector3.new(1e9, 1e9, 1e9)
-	flyVelocity.Velocity = Vector3.zero
-	flyVelocity.Parent = hrp
+	hrp.Anchored = true
+	hrp.AssemblyLinearVelocity = Vector3.zero
+	setNoclip(char, true)
 
-	flyGyro = Instance.new("BodyGyro")
-	flyGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
-	flyGyro.P = 50000
-	flyGyro.D = 1000
-	flyGyro.CFrame = hrp.CFrame
-	flyGyro.Parent = hrp
-	flySeat = seat
+	if Camera then
+		Camera.CameraType = Enum.CameraType.Custom
+		Camera.CameraSubject = cHum
+	end
 
-	table.insert(flyConnections, UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed then return end
-		if input.KeyCode == Enum.KeyCode.W then move.W = true
-		elseif input.KeyCode == Enum.KeyCode.A then move.A = true
-		elseif input.KeyCode == Enum.KeyCode.S then move.S = true
-		elseif input.KeyCode == Enum.KeyCode.D then move.D = true
-		elseif input.KeyCode == Enum.KeyCode.Space then move.Space = true
+	table.insert(flyConnections, UserInputService.InputBegan:Connect(function(input, gp)
+		if gp then return end
+		if input.KeyCode == Enum.KeyCode.Space then move.Space = true
 		elseif input.KeyCode == Enum.KeyCode.LeftShift then move.Shift = true end
 	end))
 
 	table.insert(flyConnections, UserInputService.InputEnded:Connect(function(input)
-		if input.KeyCode == Enum.KeyCode.W then move.W = false
-		elseif input.KeyCode == Enum.KeyCode.A then move.A = false
-		elseif input.KeyCode == Enum.KeyCode.S then move.S = false
-		elseif input.KeyCode == Enum.KeyCode.D then move.D = false
-		elseif input.KeyCode == Enum.KeyCode.Space then move.Space = false
+		if input.KeyCode == Enum.KeyCode.Space then move.Space = false
 		elseif input.KeyCode == Enum.KeyCode.LeftShift then move.Shift = false end
 	end))
 
-	table.insert(flyConnections, RunService.Stepped:Connect(function()
-		if _SRT_Active and flyEnabled and not returningFromFarm and char then
-			setNoclip(char, true)
-		end
-	end))
+	table.insert(flyConnections, RunService.RenderStepped:Connect(function(dt)
+		if not _SRT_Active or not flyEnabled or not flyCloneRoot or not Camera then return end
 
-	table.insert(flyConnections, RunService.RenderStepped:Connect(function()
-		if not _SRT_Active or not flyEnabled or returningFromFarm or not flyVelocity or not flyGyro then return end
+		local camCF = Camera.CFrame
+		local look = camCF.LookVector
+		local right = camCF.RightVector
 
-		local camCF = Workspace.CurrentCamera.CFrame
+		local moveDir = hum.MoveDirection
+		local forwardAmt = look:Dot(moveDir)
+		local rightAmt = right:Dot(moveDir)
+
+		local dir = (look * forwardAmt) + (right * rightAmt)
+		if move.Space then dir += Vector3.new(0, 1, 0) end
+		if move.Shift then dir -= Vector3.new(0, 1, 0) end
+
+		if dir.Magnitude > 1 then dir = dir.Unit end
+
+		local speed = math.clamp(flySpeedMultiplier, 0, 200)
+		local nextPos = flyCloneRoot.Position + dir * speed * math.min(dt, 0.05)
 		local _, yRot = camCF:ToOrientation()
-		local uprightRot = CFrame.Angles(0, yRot, 0)
-		local flatCamCF = CFrame.new(camCF.Position) * uprightRot
-		local velocity =
-			camCF:VectorToWorldSpace(flatCamCF:VectorToObjectSpace(humanoid.MoveDirection))
-			* flySpeedMultiplier
+		local nextCF = CFrame.new(nextPos) * CFrame.Angles(0, yRot, 0)
 
-		if move.Space or humanoid.Jump then
-			velocity += Vector3.new(0, flySpeedMultiplier, 0)
-		end
-		if move.Shift then
-			velocity -= Vector3.new(0, flySpeedMultiplier, 0)
-		end
-
-		flyVelocity.Velocity = velocity
-		flyGyro.CFrame = uprightRot
+		flyCloneRoot.AssemblyLinearVelocity = Vector3.zero
+		flyCloneRoot.CFrame = nextCF
+		flyCloneCF = nextCF
 	end))
 end
 
 -- ==========================================
--- STOP EVERYTHING FUNCTION (SWIM + LASTAC RETURN)
+-- VISIBLES ESP SYSTEM (FULL CLEANUP WHEN OFF)
+-- ==========================================
+local function EnsureVisiblesGui()
+	if visiblesGui and visiblesGui.Parent then return visiblesGui end
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "SRT_VisiblesESP"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 2147483600
+	AttachGui(gui)
+	visiblesGui = gui
+	return gui
+end
+
+local function makeCornerBar(parent)
+	local bar = Instance.new("Frame")
+	bar.BackgroundColor3 = uiAccentColor
+	bar.BorderSizePixel = 0
+	bar.Visible = false
+	bar.Parent = parent
+	return bar
+end
+
+local function ClearPlayerVisiblesESP(plr)
+	local entry = activeVisiblesESP[plr]
+	if entry then
+		if entry.container then pcall(function() entry.container:Destroy() end) end
+		if entry.highlight then pcall(function() entry.highlight:Destroy() end) end
+		activeVisiblesESP[plr] = nil
+	end
+	if visiblesTracersMap[plr] then
+		pcall(function() visiblesTracersMap[plr]:Remove() end)
+		visiblesTracersMap[plr] = nil
+	end
+end
+
+local function ClearAllVisiblesESP()
+	for plr in pairs(activeVisiblesESP) do ClearPlayerVisiblesESP(plr) end
+	for plr in pairs(visiblesTracersMap) do
+		pcall(function() visiblesTracersMap[plr]:Remove() end)
+		visiblesTracersMap[plr] = nil
+	end
+	if visiblesGui then
+		pcall(function() visiblesGui:Destroy() end)
+		visiblesGui = nil
+	end
+end
+
+local function EnsurePlayerVisiblesESP(plr)
+	if activeVisiblesESP[plr] then return activeVisiblesESP[plr] end
+	local gui = EnsureVisiblesGui()
+	local container = Instance.new("Frame")
+	container.BackgroundTransparency = 1
+	container.Size = UDim2.fromScale(1, 1)
+	container.Parent = gui
+
+	local corners = {
+		tlH = makeCornerBar(container), tlV = makeCornerBar(container),
+		trH = makeCornerBar(container), trV = makeCornerBar(container),
+		blH = makeCornerBar(container), blV = makeCornerBar(container),
+		brH = makeCornerBar(container), brV = makeCornerBar(container),
+	}
+
+	local hpBg = Instance.new("Frame")
+	hpBg.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+	hpBg.BorderSizePixel = 0
+	hpBg.Visible = false
+	hpBg.Parent = container
+
+	local hpFill = Instance.new("Frame")
+	hpFill.BackgroundColor3 = Color3.fromRGB(0, 255, 90)
+	hpFill.BorderSizePixel = 0
+	hpFill.Size = UDim2.fromScale(1, 1)
+	hpFill.Parent = hpBg
+
+	local topLabel = Instance.new("TextLabel")
+	topLabel.BackgroundTransparency = 1
+	topLabel.Size = UDim2.new(0, 280, 0, 18)
+	topLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	topLabel.Font = Enum.Font.GothamBold
+	topLabel.TextSize = 12
+	topLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	topLabel.TextStrokeTransparency = 0.15
+	topLabel.Visible = false
+	topLabel.Parent = container
+
+	local botLabel = Instance.new("TextLabel")
+	botLabel.BackgroundTransparency = 1
+	botLabel.Size = UDim2.new(0, 280, 0, 16)
+	botLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	botLabel.Font = Enum.Font.GothamSemibold
+	botLabel.TextSize = 11
+	botLabel.TextColor3 = Color3.fromRGB(255, 215, 95)
+	botLabel.TextStrokeTransparency = 0.15
+	botLabel.Visible = false
+	botLabel.Parent = container
+
+	local highlight = Instance.new("Highlight")
+	highlight.FillColor = uiAccentColor
+	highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+	highlight.FillTransparency = 0.55
+	highlight.OutlineTransparency = 0
+	highlight.Enabled = false
+	highlight.Parent = gui
+
+	local entry = {
+		container = container, corners = corners, hpBg = hpBg, hpFill = hpFill,
+		topLabel = topLabel, botLabel = botLabel, highlight = highlight,
+	}
+	activeVisiblesESP[plr] = entry
+	return entry
+end
+
+local function SetVisiblesEnabled(enabled)
+	visiblesConfig.Enabled = enabled
+	if visiblesRenderConn then visiblesRenderConn:Disconnect(); visiblesRenderConn = nil end
+	if not enabled then ClearAllVisiblesESP(); return end
+
+	visiblesRenderConn = TrackConn(RunService.RenderStepped:Connect(function()
+		if not _SRT_Active or not visiblesConfig.Enabled then return end
+		local _, myRoot = GetCharacter()
+		if not Camera then return end
+
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= LocalPlayer then
+				local entry = EnsurePlayerVisiblesESP(plr)
+				local char = plr.Character
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				local head = char and char:FindFirstChild("Head")
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+				local function hideEntry()
+					for _, bar in pairs(entry.corners) do bar.Visible = false end
+					entry.hpBg.Visible = false
+					entry.topLabel.Visible = false
+					entry.botLabel.Visible = false
+					entry.highlight.Enabled = false
+					if visiblesTracersMap[plr] then visiblesTracersMap[plr].Visible = false end
+				end
+
+				if not char or not root or not hum or hum.Health <= 0 then
+					hideEntry()
+				else
+					local dist = myRoot and (myRoot.Position - root.Position).Magnitude or 0
+					if dist > visiblesConfig.MaxDistance then
+						hideEntry()
+					else
+						entry.highlight.Adornee = char
+						entry.highlight.FillColor = uiAccentColor
+						entry.highlight.Enabled = visiblesConfig.Chams
+
+						local headWorld = head and (head.Position + Vector3.new(0, 1.1, 0)) or (root.Position + Vector3.new(0, 3.0, 0))
+						local feetWorld = root.Position - Vector3.new(0, 3.2, 0)
+						local headPos, headOnScreen = Camera:WorldToViewportPoint(headWorld)
+						local feetPos, feetOnScreen = Camera:WorldToViewportPoint(feetWorld)
+
+						if not (headOnScreen or feetOnScreen) or (headPos.Z <= 0 and feetPos.Z <= 0) then
+							hideEntry()
+						else
+							local depth = math.max(headPos.Z, feetPos.Z, 1)
+							local h = math.clamp(math.abs(feetPos.Y - headPos.Y), 22, 480)
+							local w = math.clamp(h * 0.62, 16, 320)
+							local centerX = (headPos.X + feetPos.X) * 0.5
+							local x0 = centerX - w * 0.5
+							local y0 = math.min(headPos.Y, feetPos.Y)
+
+							if visiblesConfig.CornerBoxes then
+								local len = math.clamp(w * 0.28, 5, 22)
+								local thick = math.clamp(120 / depth, 1.5, 2.5)
+								local c = entry.corners
+								c.tlH.Position, c.tlH.Size = UDim2.fromOffset(x0, y0), UDim2.fromOffset(len, thick)
+								c.tlV.Position, c.tlV.Size = UDim2.fromOffset(x0, y0), UDim2.fromOffset(thick, len)
+								c.trH.Position, c.trH.Size = UDim2.fromOffset(x0 + w - len, y0), UDim2.fromOffset(len, thick)
+								c.trV.Position, c.trV.Size = UDim2.fromOffset(x0 + w - thick, y0), UDim2.fromOffset(thick, len)
+								c.blH.Position, c.blH.Size = UDim2.fromOffset(x0, y0 + h - thick), UDim2.fromOffset(len, thick)
+								c.blV.Position, c.blV.Size = UDim2.fromOffset(x0, y0 + h - len), UDim2.fromOffset(thick, len)
+								c.brH.Position, c.brH.Size = UDim2.fromOffset(x0 + w - len, y0 + h - thick), UDim2.fromOffset(len, thick)
+								c.brV.Position, c.brV.Size = UDim2.fromOffset(x0 + w - thick, y0 + h - len), UDim2.fromOffset(thick, len)
+								for _, bar in pairs(c) do bar.BackgroundColor3 = uiAccentColor; bar.Visible = true end
+							else
+								for _, bar in pairs(entry.corners) do bar.Visible = false end
+							end
+
+							if visiblesConfig.Healthbar then
+								local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+								entry.hpBg.Position, entry.hpBg.Size = UDim2.fromOffset(x0 - 6, y0), UDim2.fromOffset(3, h)
+								entry.hpFill.Size = UDim2.new(1, 0, pct, 0)
+								entry.hpFill.Position = UDim2.new(0, 0, 1 - pct, 0)
+								entry.hpFill.BackgroundColor3 = Color3.fromHSV(pct * 0.33, 1, 1)
+								entry.hpBg.Visible = true
+							else
+								entry.hpBg.Visible = false
+							end
+
+							local topParts = {}
+							if visiblesConfig.Names then table.insert(topParts, plr.Name) end
+							if visiblesConfig.HealthText then table.insert(topParts, math.floor(hum.Health) .. " HP") end
+							if #topParts > 0 then
+								entry.topLabel.Text = table.concat(topParts, " | ")
+								entry.topLabel.Position = UDim2.fromOffset(centerX, y0 - 12)
+								entry.topLabel.Visible = true
+							else
+								entry.topLabel.Visible = false
+							end
+
+							local botParts = {}
+							if visiblesConfig.Weapon then
+								local tool = char:FindFirstChildOfClass("Tool")
+								table.insert(botParts, tool and tool.Name or "None")
+							end
+							if visiblesConfig.Distance then table.insert(botParts, math.floor(dist) .. "m") end
+							if #botParts > 0 then
+								entry.botLabel.Text = table.concat(botParts, " | ")
+								entry.botLabel.Position = UDim2.fromOffset(centerX, y0 + h + 11)
+								entry.botLabel.Visible = true
+							else
+								entry.botLabel.Visible = false
+							end
+
+							if hasDrawing and visiblesConfig.Tracers then
+								local line = visiblesTracersMap[plr]
+								if not line then
+									line = Drawing.new("Line")
+									line.Thickness = 1.2
+									line.Color = uiAccentColor
+									visiblesTracersMap[plr] = line
+								end
+								line.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+								line.To = Vector2.new(centerX, y0 + h)
+								line.Visible = true
+							elseif visiblesTracersMap[plr] then
+								visiblesTracersMap[plr].Visible = false
+							end
+						end
+					end
+				end
+			end
+		end
+	end))
+end
+
+-- ==========================================
+-- FLING LOGIC (EXACT PROVIDED ROUTINE ON SELECTED PLAYER)
+-- ==========================================
+local oldPos = nil
+local originalFPDH = workspace.FallenPartsDestroyHeight
+
+local function applyBodyVelocity(rootPart, power, dir)
+	local bv = Instance.new("BodyVelocity")
+	bv.Velocity = dir * power * 100
+	bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+	bv.Parent = rootPart
+	return bv
+end
+
+local function SkidFling(target)
+	local character = LocalPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local rootPart = humanoid and humanoid.RootPart
+	if not character or not humanoid or not rootPart then
+		return
+	end
+
+	if not target or target == LocalPlayer or not target.Character then
+		return
+	end
+
+	local tHumanoid = target.Character:FindFirstChildOfClass("Humanoid")
+	local tRootPart = tHumanoid and tHumanoid.RootPart
+	local tHead = target.Character:FindFirstChild("Head")
+	local accessory = target.Character:FindFirstChildOfClass("Accessory")
+	local handle = accessory and accessory:FindFirstChild("Handle")
+	local basePart = tRootPart or tHead or handle or target.Character:FindFirstChildWhichIsA("BasePart")
+	if not basePart then
+		return
+	end
+
+	if rootPart.AssemblyLinearVelocity.Magnitude < 50 then
+		oldPos = rootPart.CFrame
+	end
+
+	local function fPos(part, posOffset, angOffset)
+		local cf = CFrame.new(part.Position) * posOffset * angOffset
+		rootPart.CFrame = cf
+		character:PivotTo(cf)
+		rootPart.AssemblyLinearVelocity = Vector3.new(9e9, 9e9, 9e9)
+		rootPart.AssemblyAngularVelocity = Vector3.new(9e9, 9e9, 9e9)
+	end
+
+	local function sfBasePart(part)
+		local startTime = os.clock()
+		local angle = 0
+		local moveDir = tHumanoid and tHumanoid.MoveDirection or Vector3.zero
+		local speed = tHumanoid and tHumanoid.WalkSpeed or 16
+
+		repeat
+			if not rootPart.Parent or not part.Parent then
+				break
+			end
+
+			local velMag = part.AssemblyLinearVelocity.Magnitude
+			local posOffset = CFrame.new(0, 1.5, 0) + moveDir * (velMag / 1.25)
+			local negOffset = CFrame.new(0, -1.5, 0) + moveDir * (velMag / 1.25)
+
+			if velMag < 50 then
+				angle += 100
+				local ang = CFrame.Angles(math.rad(angle), 0, 0)
+				fPos(part, posOffset, ang)
+				task.wait()
+				fPos(part, negOffset, ang)
+				task.wait()
+				fPos(part, posOffset, ang)
+				task.wait()
+				fPos(part, negOffset, ang)
+				task.wait()
+				fPos(part, CFrame.new(0, 1.5, 0) + moveDir, ang)
+				task.wait()
+				fPos(part, CFrame.new(0, -1.5, 0) + moveDir, ang)
+				task.wait()
+			else
+				local high = CFrame.Angles(math.rad(90), 0, 0)
+				local zero = CFrame.new()
+				fPos(part, CFrame.new(0, 1.5, speed), high)
+				task.wait()
+				fPos(part, CFrame.new(0, -1.5, -speed), zero)
+				task.wait()
+				fPos(part, CFrame.new(0, 1.5, speed), high)
+				task.wait()
+				fPos(part, CFrame.new(0, -1.5, 0), high)
+				task.wait()
+				fPos(part, CFrame.new(0, -1.5, 0), zero)
+				task.wait()
+				fPos(part, CFrame.new(0, -1.5, 0), high)
+				task.wait()
+				fPos(part, CFrame.new(0, -1.5, 0), zero)
+				task.wait()
+			end
+		until os.clock() - startTime >= 2
+	end
+
+	workspace.FallenPartsDestroyHeight = 0 / 0
+
+	local dir = Vector3.new(0, 1, 0)
+	local power = 10
+	local bv = applyBodyVelocity(rootPart, power, dir)
+
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+	sfBasePart(basePart)
+	bv:Destroy()
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+
+	if oldPos then
+		local returnCF = oldPos * CFrame.new(0, 0.5, 0)
+		repeat
+			rootPart.CFrame = returnCF
+			character:PivotTo(returnCF)
+			humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+			for _, part in ipairs(character:GetDescendants()) do
+				if part:IsA("BasePart") then
+					part.AssemblyLinearVelocity = Vector3.zero
+					part.AssemblyAngularVelocity = Vector3.zero
+				end
+			end
+			task.wait()
+		until (rootPart.Position - oldPos.Position).Magnitude < 25
+		workspace.FallenPartsDestroyHeight = originalFPDH
+	end
+end
+
+-- ==========================================
+-- STOP EVERYTHING
 -- ==========================================
 local function StopAll()
 	local wasRunning = moneyRunning or moneyGenEnabled
 	moneyRunning = false
 	moneyGenEnabled = false
+	if fallThread then pcall(function() task.cancel(fallThread) end); fallThread = nil end
 
 	DisconnectCashListeners()
 	UpdateCashDisplay()
 	SetBlackScreen(false)
 
-	if stopConn then
-		stopConn:Disconnect()
-		stopConn = nil
-	end
+	if stopConn then stopConn:Disconnect(); stopConn = nil end
 
 	local wasFlying = flyEnabled
-	if flyVelocity or flyGyro or flySeat then
-		cleanupFly()
-	end
+	flyEnabled = false
+	if flyClone or flyCloneCF then cleanupFly(false) end
 
-	if wasRunning and originalCFrame then
+	if _SRT_Active and wasRunning and originalCFrame then
 		local returnCF = originalCFrame
 		originalCFrame = nil
 		returningFromFarm = true
-
 		task.spawn(function()
 			local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
 			local hrp = char:WaitForChild("HumanoidRootPart", 5)
-			if hrp then
-				TeleportTo(returnCF, true)
-			end
+			if hrp then TeleportTo(returnCF, true, true) end
 			returningFromFarm = false
-
-			if wasFlying and flyEnabled then
+			if wasFlying and _SRT_Active then
 				task.wait(0.15)
+				flyEnabled = true
 				setupFly()
 			else
 				getgenv().SwimMethod = false
@@ -715,172 +1275,398 @@ local function StopAll()
 	end
 end
 
-if type(getgenv().SRT_IceBoxStop) == "function" then
-	pcall(getgenv().SRT_IceBoxStop)
-end
+if type(getgenv().SRT_IceBoxStop) == "function" then pcall(getgenv().SRT_IceBoxStop) end
 getgenv().SRT_IceBoxStop = StopAll
 
 -- ==========================================
--- 1. MAIN TAB (LEFT: INFINITE STAMINA | RIGHT: FLY)
+-- 1. MAIN TAB
 -- ==========================================
-local MainTab = Window:Tab({
-	Name = "Main",
-	Icon = "house"
-})
+local MainTab = Window:Tab({ Name = "Main", Icon = "house" })
+local MainSub = MainTab:SubSection({ Name = "Movement & Stamina", Default = true }) or MainTab
 
-local MainSub = MainTab:SubSection({
-	Name = "Movement & Stamina",
-	Default = true
-})
+local StaminaSec = MainSub:Section({ Name = "Stamina" }) or MainSub
+SafeAdd(StaminaSec, "Toggle", { Name = "Infinite Stamina", Flag = "InfiniteStaminaToggle", Default = false, Callback = function(e) SetInfiniteStamina(e) end })
+SafeAdd(StaminaSec, "Toggle", { Name = "Instant E Prompt", Flag = "InstantPromptToggle", Default = false, Callback = function(e) SetInstantPrompt(e) end })
+SafeAdd(StaminaSec, "Toggle", { Name = "Anti-Fall Damage", Flag = "AntiFallDamageToggle", Default = false, Callback = function(e) SetAntiFallDamage(e) end })
+SafeAdd(StaminaSec, "Toggle", { Name = "Anti-Jump Cooldown", Flag = "AntiJumpCooldownToggle", Default = false, Callback = function(e) SetAntiJumpCooldown(e) end })
 
-local StaminaSec = MainSub:Section({
-	Name = "Stamina"
+local FlySec = MainSub:Section({ Name = "Fly", Side = "Right" }) or MainSub
+SafeAdd(FlySec, "Toggle", {
+	Name = "Noclip", Flag = "NoclipToggle", Default = false,
+	Callback = function(e) SetNoclipToggle(e); Notify(e and "Noclip Enabled." or "Noclip Disabled.", 3, e and "check" or "x") end
 })
-
-StaminaSec:Toggle({
-	Name = "Infinite Stamina",
-	Flag = "InfiniteStaminaToggle",
-	Default = false,
-	Callback = function(enabled)
-		SetInfiniteStamina(enabled)
+SafeAdd(FlySec, "Toggle", {
+	Name = "Fly", Flag = "FlyToggle", Default = false,
+	Callback = function(e)
+		flyEnabled = e
+		if e then setupFly(); Notify("Clone Fly Enabled (max speed 200; 0.5s spam TP + jump on stop).", 5, "check")
+		else cleanupFly(true); Notify("Clone Fly Disabled (spam teleporting to stop spot)...", 5, "x") end
 	end
 })
+SafeAdd(FlySec, "Slider", { Name = "Fly Speed", Min = 0, Max = 200, Default = math.min(flySpeedMultiplier, 200), Callback = function(v) flySpeedMultiplier = math.clamp(v, 0, 200) end })
 
-local FlySec = MainSub:Section({
-	Name = "Fly",
-	Side = "Right"
-})
+local EmoteSec = MainSub:Section({ Name = "FE Emotes", Side = "Right" }) or MainSub
+do
+	local FEEmoteTrack = nil
+	local FEEmoteData = {
+		{ name = "city backflip", id = 131205329995035, speed = 1, timepos = 0 },
+		{ name = "beat the kotonite", id = 93497729736287, speed = 1, timepos = 0 },
+		{ name = "flopping fish", id = 79075971527754, speed = 1, timepos = 0 },
+		{ name = "Dougie", id = 126035888065434, speed = 1, timepos = 0 },
+		{ name = "Slickback", id = 74288964113793, speed = 1, timepos = 0 },
+	}
+	local FEEmoteMap, FEEmoteNames = {}, {}
+	for _, emote in ipairs(FEEmoteData) do FEEmoteMap[emote.name] = emote; table.insert(FEEmoteNames, emote.name) end
+	table.sort(FEEmoteNames)
+	local SelectedFEEmote = FEEmoteNames[1]
 
-FlySec:Toggle({
-	Name = "Fly",
-	Flag = "FlyToggle",
-	Default = false,
-	Callback = function(enabled)
-		flyEnabled = enabled
-		if enabled then
-			setupFly()
-			Notify("Fly Enabled!", 5, "check")
-		else
-			cleanupFly()
-			getgenv().SwimMethod = false
-			Notify("Fly Disabled!", 5, "x")
+	local function StopFEEmote() if FEEmoteTrack then pcall(function() FEEmoteTrack:Stop() end); FEEmoteTrack = nil end end
+	local function PlayFEEmote(name)
+		local emote = FEEmoteMap[name]; if not emote then return end
+		StopFEEmote()
+		local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+		local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid")
+		local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+		local anim = Instance.new("Animation"); anim.AnimationId = "rbxassetid://" .. tostring(emote.id)
+		local track = animator:LoadAnimation(anim)
+		track.Looped = true; track:Play(); track:AdjustSpeed(emote.speed or 1); track.TimePosition = emote.timepos or 0
+		FEEmoteTrack = track
+	end
+
+	SafeAdd(EmoteSec, "Dropdown", { Name = "Select FE Emote", Options = FEEmoteNames, Default = SelectedFEEmote, Callback = function(v) SelectedFEEmote = v end })
+	SafeAdd(EmoteSec, "Button", { Name = "Play FE Emote", Callback = function() PlayFEEmote(SelectedFEEmote) end })
+	SafeAdd(EmoteSec, "Button", { Name = "Stop FE Emote", Callback = function() StopFEEmote() end })
+
+	local twerkData = { Track = nil, Running = false }
+	local function stopTwerk()
+		twerkData.Running = false
+		if twerkData.Track then pcall(function() twerkData.Track:Stop(); twerkData.Track:Destroy() end); twerkData.Track = nil end
+	end
+	SafeAdd(EmoteSec, "Button", {
+		Name = "Twerk",
+		Callback = function()
+			task.spawn(function()
+				stopTwerk()
+				local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+				local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid")
+				local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+				local anim = Instance.new("Animation"); anim.AnimationId = "rbxassetid://15693621070"
+				local track = animator:LoadAnimation(anim)
+				local speedVal, minTime, maxTime, playType = 1, 1.6, 1.75, 1
+				track:Play(); track:AdjustSpeed(speedVal); track.TimePosition = minTime
+				twerkData.Track, twerkData.Running = track, true
+				task.spawn(function()
+					while _SRT_Active and twerkData.Running and twerkData.Track == track and task.wait() do
+						if not track.IsPlaying then break end
+						if playType == 1 and track.TimePosition >= maxTime then playType = 2; track.TimePosition = maxTime; track:AdjustSpeed(-speedVal)
+						elseif playType == 2 and track.TimePosition <= minTime then playType = 1; track.TimePosition = minTime; track:AdjustSpeed(speedVal) end
+					end
+					if twerkData.Track == track then stopTwerk() end
+				end)
+			end)
 		end
-	end
-})
-
-FlySec:Slider({
-	Name = "Fly Speed",
-	Min = 0,
-	Max = 300,
-	Default = flySpeedMultiplier,
-	Callback = function(value)
-		flySpeedMultiplier = value
-	end
-})
+	})
+	SafeAdd(EmoteSec, "Button", { Name = "Stop Twerk", Callback = function() task.spawn(stopTwerk) end })
+end
 
 -- ==========================================
--- 2. AUTO FARM TAB (BELOW MAIN)
+-- 2. TELEPORTATION TAB (100X 1s BURST + JUMP)
 -- ==========================================
-local AutoFarmTab = Window:Tab({
-	Name = "Auto Farm",
-	Icon = "dollar-sign"
-})
+local TeleportTab = Window:Tab({ Name = "Teleportation", Icon = "map-pin" })
+local TeleportSub = TeleportTab:SubSection({ Name = "Locations", Default = true }) or TeleportTab
+local TeleportLeft = TeleportSub:Section({ Name = "City & Jobs" }) or TeleportSub
+local TeleportRight = TeleportSub:Section({ Name = "Stores & More", Side = "Right" }) or TeleportSub
 
-local AutoFarmSub = AutoFarmTab:SubSection({
-	Name = "Auto Farm",
-	Default = true,
-	OneColumn = true
-})
+local TeleportLocations = {
+	{ Name = "🏦 Bank", Icon = "landmark", CF = CFrame.new(-253.4, 693.1, 11.8) },
+	{ Name = "🔑 Activeate Blank", Icon = "key-round", CF = CFrame.new(-476.5, 694.7, 22.0) },
+	{ Name = "📦 Box Job", Icon = "package", CF = CFrame.new(-522.4, 692.5, 230.7) },
+	{ Name = "🏠 Apartments", Icon = "building-2", CF = CFrame.new(-453.8, 692.9, 714.4) },
+	{ Name = "🏢 Apartments 2", Icon = "building-2", CF = CFrame.new(240.4, 692.7, -50.0) },
+	{ Name = "🌾 Farming", Icon = "sprout", CF = CFrame.new(102.6, -132.6, 117.8) },
+	{ Name = "🌱 Farming Supplies", Icon = "package-open", CF = CFrame.new(-488.4, 692.7, 607.0) },
+	{ Name = "🍬 Gummy Job", Icon = "candy", CF = CFrame.new(569.4, 692.9, 121.2) },
+	{ Name = "💎 Gummy Buyer", Icon = "gem", CF = CFrame.new(-538.8, 692.5, 409.7) },
+	{ Name = "🧹 Mop Job", Icon = "spray-can", CF = CFrame.new(5.8, 692.9, 646.0) },
+	{ Name = "🧊 Ice Box", Icon = "snowflake", CF = CFrame.new(-549.3, 693.3, 551.9) },
+	{ Name = "🎭 Mask Store", Icon = "theater", CF = CFrame.new(-616.1, 693.5, 41.0) },
+	{ Name = "✨ Accessory Store", Icon = "sparkles", CF = CFrame.new(-463.6, 692.7, 94.2) },
+	{ Name = "🛍️ Store", Icon = "shopping-bag", CF = CFrame.new(-437.4, 692.9, -90.0) },
+	{ Name = "🚗 Dealership", Icon = "car", CF = CFrame.new(-17.9, 693.7, -24.9) },
+	{ Name = "🔧 Car Customization", Icon = "wrench", CF = CFrame.new(15.2, 692.5, -123.7) },
+	{ Name = "🪙 Pawn Shop", Icon = "coins", CF = CFrame.new(383.3, 692.8, 10.5) },
+	{ Name = "🏴‍☠️ Blackmarket", Icon = "skull", CF = CFrame.new(334.4, 692.9, 368.4) },
+	{ Name = "🏡 House Invasion", Icon = "home", CF = CFrame.new(208.0, 696.1, 620.5) },
+	{ Name = "🎵 Music Studio", Icon = "music", CF = CFrame.new(205.0, 694.0, 204.0) },
+	{ Name = "🔫 Gun Store", Icon = "crosshair", CF = CFrame.new(17.7, 693.1, 394.0) },
+	{ Name = "✂️ Barber", Icon = "scissors", CF = CFrame.new(-35.7, 693.0, 236.6) },
+}
 
-local MoneySection = AutoFarmSub:Section({
-	Name = "Generate Money"
-})
-
-if MoneySection.Paragraph then
-	earnedParagraph = MoneySection:Paragraph({
-		Title = "Earnings",
-		Content = "Your Total Money: $0\nTotal Earned: $0\nEst. Per Minute: $0/min"
+for i, loc in ipairs(TeleportLocations) do
+	local sec = (i <= 11) and TeleportLeft or TeleportRight
+	SafeAdd(sec, "Button", {
+		Name = loc.Name,
+		Icon = loc.Icon,
+		Callback = function()
+			SwimTeleportTo(loc.CF, true, true)
+			Notify("Teleported to " .. loc.Name, 2.5, loc.Icon)
+		end
 	})
 end
 
-local farmGeneration = 0
+-- ==========================================
+-- 3. PLAYER TAB
+-- ==========================================
+local PlayerTab = Window:Tab({ Name = "Player", Icon = "user" })
+local PlayerSub = PlayerTab:SubSection({ Name = "Player Controls", Default = true }) or PlayerTab
+local PlayerLeftSec = PlayerSub:Section({ Name = "Players" }) or PlayerSub
 
-MoneySection:Toggle({
-	Name = "Generate Money",
-	Flag = "MainGenerateMoney",
-	Default = false,
+local function GetServerPlayerNames()
+	local names = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then table.insert(names, plr.Name) end
+	end
+	table.sort(names, function(a, b) return a:lower() < b:lower() end)
+	return names
+end
+
+local lastPlayerSignature = ""
+local function RefreshPlayerDropdown(force)
+	local names = GetServerPlayerNames()
+	local sig = table.concat(names, ",")
+	if not force and sig == lastPlayerSignature then return end
+	lastPlayerSignature = sig
+	if selectedPlayerName and not Players:FindFirstChild(selectedPlayerName) then selectedPlayerName = nil end
+	if not selectedPlayerName and #names > 0 then selectedPlayerName = names[1] end
+	if playerDropdown then
+		pcall(function()
+			if playerDropdown.Refresh then playerDropdown:Refresh(names, true)
+			elseif playerDropdown.SetOptions then playerDropdown:SetOptions(names)
+			elseif playerDropdown.Update then playerDropdown:Update(names) end
+		end)
+	end
+end
+
+playerDropdown = SafeAdd(PlayerLeftSec, "Dropdown", {
+	Name = "Select Player", Options = GetServerPlayerNames(), Default = selectedPlayerName,
+	Callback = function(value) selectedPlayerName = typeof(value) == "table" and value[1] or value end
+})
+
+local ActionSec = PlayerSub:Section({ Name = "Actions", Side = "Right" }) or PlayerSub
+
+local function SetSpectate(enabled)
+	spectatingEnabled = enabled
+	if spectateConn then spectateConn:Disconnect(); spectateConn = nil end
+	if enabled then
+		local function applySubject()
+			local target = GetSelectedPlayer()
+			local tHum = target and target.Character and target.Character:FindFirstChildOfClass("Humanoid")
+			if tHum and Camera then Camera.CameraSubject = tHum end
+		end
+		applySubject()
+		spectateConn = RunService.RenderStepped:Connect(function()
+			if not _SRT_Active or not spectatingEnabled then return end
+			applySubject()
+		end)
+	else
+		local _, _, hum = GetCharacter()
+		if hum and Camera then Camera.CameraSubject = hum end
+	end
+end
+
+SafeAdd(ActionSec, "Toggle", { Name = "Spectate Player", Flag = "SpectatePlayerToggle", Default = false, Callback = function(e) SetSpectate(e) end })
+SafeAdd(ActionSec, "Button", {
+	Name = "Teleport to Player",
+	Callback = function()
+		local target = GetSelectedPlayer()
+		local tRoot = target and target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+		if not tRoot then return Notify("Target not found.", 3, "alert-triangle") end
+		SwimTeleportTo(tRoot.CFrame * CFrame.new(0, 0, 3), true, true)
+	end
+})
+SafeAdd(ActionSec, "Button", {
+	Name = "Fling Player",
+	Callback = function()
+		local target = GetSelectedPlayer()
+		if not target then return Notify("Select a valid player first.", 3, "alert-triangle") end
+		task.spawn(function() SkidFling(target) end)
+	end
+})
+SafeAdd(ActionSec, "Button", { Name = "Show Player Money", Callback = function() ShowSelectedPlayerMoneyTopRight() end })
+
+TrackConn(Players.PlayerAdded:Connect(function() RefreshPlayerDropdown(true) end))
+TrackConn(Players.PlayerRemoving:Connect(function(plr)
+	ClearPlayerVisiblesESP(plr)
+	if plr.Name == selectedPlayerName then selectedPlayerName = nil; if spectatingEnabled then SetSpectate(false) end end
+	RefreshPlayerDropdown(true)
+end))
+task.spawn(function() while _SRT_Active do RefreshPlayerDropdown(false); task.wait(1) end end)
+RefreshPlayerDropdown(true)
+
+-- ==========================================
+-- 4. VISIBLES TAB
+-- ==========================================
+local VisiblesTab = Window:Tab({ Name = "Visibles", Icon = "eye" })
+local VisiblesSub = VisiblesTab:SubSection({ Name = "Visibles & World", Default = true }) or VisiblesTab
+local VisLeftSec = VisiblesSub:Section({ Name = "Players ESP" }) or VisiblesSub
+
+SafeAdd(VisLeftSec, "Toggle", { Name = "Enable ESP", Default = false, Callback = function(v) SetVisiblesEnabled(v) end })
+SafeAdd(VisLeftSec, "Toggle", { Name = "Show Names", Default = true, Callback = function(v) visiblesConfig.Names = v end })
+SafeAdd(VisLeftSec, "Toggle", { Name = "Show Distance", Default = true, Callback = function(v) visiblesConfig.Distance = v end })
+SafeAdd(VisLeftSec, "Toggle", { Name = "Show Healthbar", Default = true, Callback = function(v) visiblesConfig.Healthbar = v end })
+SafeAdd(VisLeftSec, "Toggle", { Name = "Health Text", Default = true, Callback = function(v) visiblesConfig.HealthText = v end })
+SafeAdd(VisLeftSec, "Toggle", { Name = "Corner Boxes", Default = true, Callback = function(v) visiblesConfig.CornerBoxes = v end })
+SafeAdd(VisLeftSec, "Toggle", { Name = "Show Outlines / Chams", Default = true, Callback = function(v) visiblesConfig.Chams = v end })
+SafeAdd(VisLeftSec, "Toggle", { Name = "Show Weapon", Default = true, Callback = function(v) visiblesConfig.Weapon = v end })
+SafeAdd(VisLeftSec, "Toggle", { Name = "Tracers", Default = false, Callback = function(v) visiblesConfig.Tracers = v end })
+SafeAdd(VisLeftSec, "Slider", { Name = "Max Distance", Min = 100, Max = 5000, Default = visiblesConfig.MaxDistance, Suffix = " studs", Callback = function(v) visiblesConfig.MaxDistance = v end })
+
+local WorldSec = VisiblesSub:Section({ Name = "World Effects", Side = "Right" }) or VisiblesSub
+do
+	local origLighting = {
+		Brightness = Lighting.Brightness, ClockTime = Lighting.ClockTime, FogEnd = Lighting.FogEnd,
+		GlobalShadows = Lighting.GlobalShadows, Ambient = Lighting.Ambient, OutdoorAmbient = Lighting.OutdoorAmbient,
+	}
+	local colorFX = Lighting:FindFirstChild("SRT_SaturationFX") or Instance.new("ColorCorrectionEffect")
+	colorFX.Name = "SRT_SaturationFX"; colorFX.Parent = Lighting
+	local origSat = colorFX.Saturation
+
+	SafeAdd(WorldSec, "Toggle", { Name = "No Fog", Default = false, Callback = function(s) Lighting.FogEnd = s and 1000000 or origLighting.FogEnd end })
+	SafeAdd(WorldSec, "Toggle", { Name = "World Saturation", Default = false, Callback = function(s) colorFX.Saturation = s and 1 or origSat end })
+	SafeAdd(WorldSec, "Toggle", {
+		Name = "Full Bright", Default = false,
+		Callback = function(v)
+			if v then
+				Lighting.Brightness, Lighting.ClockTime, Lighting.FogEnd, Lighting.GlobalShadows, Lighting.Ambient, Lighting.OutdoorAmbient =
+					1.25, 14, 250000, false, Color3.fromRGB(160, 160, 160), Color3.fromRGB(160, 160, 160)
+			else
+				Lighting.Brightness, Lighting.ClockTime, Lighting.FogEnd, Lighting.GlobalShadows, Lighting.Ambient, Lighting.OutdoorAmbient =
+					origLighting.Brightness, origLighting.ClockTime, origLighting.FogEnd, origLighting.GlobalShadows, origLighting.Ambient, origLighting.OutdoorAmbient
+			end
+		end
+	})
+	SafeAdd(WorldSec, "Slider", { Name = "Time of Day", Min = 0, Max = 24, Default = Lighting.ClockTime, Suffix = "h", Callback = function(v) Lighting.ClockTime = v end })
+
+	local stretchEnabled, stretchAmount = false, 1.2
+	TrackConn(RunService.RenderStepped:Connect(function()
+		if _SRT_Active and stretchEnabled and Camera then
+			Camera.CFrame = Camera.CFrame * CFrame.new(0, 0, 0, 1, 0, 0, 0, stretchAmount, 0, 0, 0, 1)
+		end
+	end))
+	SafeAdd(WorldSec, "Toggle", { Name = "Stretched Resolution", Default = false, Callback = function(v) stretchEnabled = v end })
+	SafeAdd(WorldSec, "Slider", { Name = "Stretch Amount", Min = 70, Max = 120, Default = 120, Suffix = "%", Callback = function(v) stretchAmount = v / 100 end })
+end
+
+-- ==========================================
+-- 5. AUTO FARM TAB
+-- ==========================================
+local AutoFarmTab = Window:Tab({ Name = "Auto Farm", Icon = "dollar-sign" })
+local AutoFarmSub = AutoFarmTab:SubSection({ Name = "Auto Farm", Default = true, OneColumn = true }) or AutoFarmTab
+local MoneySection = AutoFarmSub:Section({ Name = "Generate Money" }) or AutoFarmSub
+
+earnedParagraph = SafeAdd(MoneySection, "Paragraph", { Title = "Earnings", Content = "Your Total Money: $0\nTotal Earned: $0\nEst. Per Minute: $0/min" })
+
+local farmGeneration = 0
+SafeAdd(MoneySection, "Toggle", {
+	Name = "Generate Money", Flag = "MainGenerateMoney", Default = false,
 	Callback = function(value)
 		if value then
 			if moneyRunning then return end
-
-			farmGeneration += 1
-			local myGen = farmGeneration
-
-			local _, startRoot = GetCharacter()
-			if startRoot then
-				originalCFrame = startRoot.CFrame
-			end
-
-			startingCash = GetPlayerCashValue()
-			currentCash = startingCash
-			sessionEarned = 0
-			cashPerMinute = 0
-			sessionStartTime = os.clock()
-
-			cachedPrompt = nil
-			cachedTargetPart = nil
-			moneyGenEnabled = true
-			moneyRunning = true
-			SetBlackScreen(true)
-			BindCashListeners()
-
+			farmGeneration += 1; local myGen = farmGeneration
+			local _, startRoot = GetCharacter(); if startRoot then originalCFrame = startRoot.CFrame end
+			startingCash = GetPlayerCashValue(); currentCash = startingCash; sessionEarned = 0; cashPerMinute = 0; sessionStartTime = os.clock()
+			cachedPrompt, cachedTargetPart = nil, nil; moneyGenEnabled, moneyRunning = true, true
+			SetBlackScreen(true); BindCashListeners()
 			if stopConn then stopConn:Disconnect() end
-			stopConn = UserInputService.InputBegan:Connect(function(input, gp)
-				if not gp and input.KeyCode == Enum.KeyCode.P then
-					StopAll()
-				end
-			end)
-
+			stopConn = UserInputService.InputBegan:Connect(function(input, gp) if not gp and input.KeyCode == Enum.KeyCode.P then StopAll() end end)
 			task.spawn(function()
-				TeleportTo(TARGET_CF, true)
-
+				TeleportTo(TARGET_CF, true, true)
 				while moneyRunning and moneyGenEnabled and farmGeneration == myGen do
-					local char, root = GetCharacter()
+					local char, root, hum = GetCharacter()
 					if char and root then
-						if (root.Position - TARGET_CF.Position).Magnitude > 25 then
-							TeleportTo(TARGET_CF, true)
+						if (root.Position - TARGET_CF.Position).Magnitude > 1 then
+							root.AssemblyLinearVelocity = Vector3.zero
+							root.AssemblyAngularVelocity = Vector3.zero
+							pcall(function() char:PivotTo(TARGET_CF) end)
+							root.CFrame = TARGET_CF
+							JumpAfterTeleport(hum)
 						end
-
 						local prompt = FindNearestPrompt(false)
-						if prompt and fireproximityprompt then
-							pcall(function() fireproximityprompt(prompt) end)
-							pcall(function() fireproximityprompt(prompt) end)
-						end
-
+						if prompt and fireproximityprompt then pcall(function() fireproximityprompt(prompt); fireproximityprompt(prompt) end) end
 						local target = GetTargetPart()
 						if target and target:IsA("BasePart") and firetouchinterest then
-							pcall(function()
-								firetouchinterest(root, target, 0)
-								firetouchinterest(root, target, 1)
-								firetouchinterest(root, target, 0)
-								firetouchinterest(root, target, 1)
-							end)
+							pcall(function() firetouchinterest(root, target, 0); firetouchinterest(root, target, 1); firetouchinterest(root, target, 0); firetouchinterest(root, target, 1) end)
 						end
 					end
-
 					RunService.Heartbeat:Wait()
 				end
 			end)
 		else
-			farmGeneration += 1
-			StopAll()
+			farmGeneration += 1; StopAll()
 		end
 	end
 })
 
-Library:Notification({
-	Name = "Evenesce",
-	Description = "Loaded. Press RightCTRL to toggle the menu.",
-	Icon = "check",
-	Duration = 6
+-- ==========================================
+-- 6. SERVER TAB
+-- ==========================================
+local ServerTab = Window:Tab({ Name = "Server", Icon = "server" })
+local ServerSub = ServerTab:SubSection({ Name = "Server Controls", Default = true, OneColumn = true }) or ServerTab
+local ServerSec = ServerSub:Section({ Name = "Actions" }) or ServerSub
+
+local function FetchServers(limit)
+	local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=%d", game.PlaceId, limit or 100)
+	local ok, res = pcall(function() return game:HttpGet(url) end)
+	if not ok or not res then return nil end
+	local decodedOk, data = pcall(function() return HttpService:JSONDecode(res) end)
+	if not decodedOk or type(data) ~= "table" or type(data.data) ~= "table" then return nil end
+	return data.data
+end
+
+SafeAdd(ServerSec, "Button", {
+	Name = "Server Hop", Icon = "shuffle",
+	Callback = function()
+		Notify("Finding a different server...", 3, "shuffle")
+		local servers = FetchServers(100)
+		if not servers then TeleportService:Teleport(game.PlaceId, LocalPlayer); return end
+		local candidates = {}
+		for _, srv in ipairs(servers) do
+			if srv.id ~= game.JobId and (srv.playing or 0) < (srv.maxPlayers or 999) then table.insert(candidates, srv.id) end
+		end
+		if #candidates > 0 then TeleportService:TeleportToPlaceInstance(game.PlaceId, candidates[math.random(1, #candidates)], LocalPlayer)
+		else TeleportService:Teleport(game.PlaceId, LocalPlayer) end
+	end
 })
+
+SafeAdd(ServerSec, "Button", {
+	Name = "Join Low Server", Icon = "arrow-down-wide-narrow",
+	Callback = function()
+		Notify("Searching for lowest player server...", 3, "arrow-down-wide-narrow")
+		local servers = FetchServers(100)
+		if not servers then return Notify("Could not fetch server list.", 3, "alert-triangle") end
+		local bestId, bestCount = nil, math.huge
+		for _, srv in ipairs(servers) do
+			local playing = srv.playing or 0
+			if srv.id ~= game.JobId and playing > 0 and playing < (srv.maxPlayers or 999) and playing < bestCount then bestCount, bestId = playing, srv.id end
+		end
+		if bestId then TeleportService:TeleportToPlaceInstance(game.PlaceId, bestId, LocalPlayer)
+		else Notify("No lower-population server found.", 3, "alert-triangle") end
+	end
+})
+
+SafeAdd(ServerSec, "Button", {
+	Name = "Rejoin Server", Icon = "rotate-ccw",
+	Callback = function()
+		Notify("Rejoining current server...", 3, "rotate-ccw")
+		TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+	end
+})
+
+TrackConn(UserInputService.InputBegan:Connect(function(input, gp)
+	if gp or not _SRT_Active then return end
+	if input.KeyCode == Enum.KeyCode.X then
+		if Window and Window.Toggle then pcall(function() Window:Toggle(false) end) end
+	end
+end))
+
+Notify("Loaded. Press RightCTRL to toggle (X closes).", 6, "check")
