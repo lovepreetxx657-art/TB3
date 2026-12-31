@@ -1,0 +1,493 @@
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+
+local FIRST_COORDS = Vector3.new(-1736, 254, -1178)
+local DEFAULT_SPEED = 60
+local HALF_TP_DELAY = 0.1
+
+local running = false
+local runToken = 0
+local activeTween = nil
+local groundLockConn = nil
+local lockedGroundY = nil
+local savedFallScriptEnabled = nil
+
+local function getCharParts()
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	return char, hum, hrp
+end
+
+local function raycastGroundY(fromPos, char)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = char and { char } or {}
+	local hit = Workspace:Raycast(fromPos + Vector3.new(0, 6, 0), Vector3.new(0, -120, 0), params)
+	if hit then
+		return hit.Position.Y + 3.0
+	end
+	return fromPos.Y
+end
+
+local function setAntiFallAndRagdoll(enabled)
+	local char, hum, hrp = getCharParts()
+	if not char then return end
+
+	local fallScript = char:FindFirstChild("FallDamageRagdoll")
+	if fallScript and (fallScript:IsA("LocalScript") or fallScript:IsA("Script")) then
+		if enabled then
+			if savedFallScriptEnabled == nil then
+				savedFallScriptEnabled = not fallScript.Disabled
+			end
+			fallScript.Disabled = true
+		elseif savedFallScriptEnabled ~= nil then
+			fallScript.Disabled = not savedFallScriptEnabled
+			savedFallScriptEnabled = nil
+		end
+	end
+
+	if hum then
+		pcall(function()
+			hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, not enabled)
+			hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, not enabled)
+			hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, not enabled)
+			if enabled then
+				hum.PlatformStand = false
+				if hum:GetState() == Enum.HumanoidStateType.Freefall
+					or hum:GetState() == Enum.HumanoidStateType.FallingDown
+					or hum:GetState() == Enum.HumanoidStateType.Ragdoll then
+					hum:ChangeState(Enum.HumanoidStateType.Running)
+				end
+			else
+				hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end
+		end)
+	end
+
+	if hrp and enabled then
+		hrp.AssemblyLinearVelocity = Vector3.new(hrp.AssemblyLinearVelocity.X, 0, hrp.AssemblyLinearVelocity.Z)
+		hrp.AssemblyAngularVelocity = Vector3.zero
+	end
+end
+
+local function startGroundLock(initialPos)
+	if groundLockConn then
+		groundLockConn:Disconnect()
+		groundLockConn = nil
+	end
+	local char = LocalPlayer.Character
+	lockedGroundY = raycastGroundY(initialPos, char)
+	setAntiFallAndRagdoll(true)
+
+	groundLockConn = RunService.Heartbeat:Connect(function()
+		if not running then return end
+		local c, h, root = getCharParts()
+		if not (c and h and root) then return end
+
+		-- Keep anti-ragdoll / no-fall-damage active
+		if h.PlatformStand then h.PlatformStand = false end
+		local st = h:GetState()
+		if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.FallingDown or st == Enum.HumanoidStateType.Ragdoll then
+			pcall(function() h:ChangeState(Enum.HumanoidStateType.Running) end)
+		end
+
+		-- Snap Y to ground level without floating up
+		local floorY = raycastGroundY(root.Position, c)
+		if math.abs(floorY - lockedGroundY) < 25 then
+			lockedGroundY = floorY
+		end
+
+		local pos = root.Position
+		if math.abs(pos.Y - lockedGroundY) > 0.15 then
+			local _, yRot, _ = root.CFrame:ToOrientation()
+			root.CFrame = CFrame.new(pos.X, lockedGroundY, pos.Z) * CFrame.Angles(0, yRot, 0)
+		end
+		root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+	end)
+end
+
+local function stopGroundLock()
+	if groundLockConn then
+		groundLockConn:Disconnect()
+		groundLockConn = nil
+	end
+	lockedGroundY = nil
+	setAntiFallAndRagdoll(false)
+end
+
+local function getNearestPrompt(originPos, maxDist)
+	local bestPrompt, bestDist = nil, maxDist or math.huge
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("ProximityPrompt") and obj.Enabled then
+			local p = obj.Parent
+			local pos
+			if p and p:IsA("BasePart") then
+				pos = p.Position
+			elseif p and p:IsA("Attachment") then
+				pos = p.WorldPosition
+			elseif p and p:IsA("Model") then
+				local ok, cf = pcall(function() return p:GetPivot() end)
+				if ok then pos = cf.Position end
+			end
+			if pos then
+				local d = (pos - originPos).Magnitude
+				if d < bestDist then
+					bestDist = d
+					bestPrompt = obj
+				end
+			end
+		end
+	end
+	return bestPrompt
+end
+
+local function firePrompt(prompt)
+	if not prompt or not prompt.Enabled then return end
+	local oldHold = prompt.HoldDuration
+	prompt.HoldDuration = 0
+	if typeof(fireproximityprompt) == "function" then
+		pcall(fireproximityprompt, prompt)
+	else
+		pcall(function()
+			prompt:InputHoldBegin()
+			task.wait(0.05)
+			prompt:InputHoldEnd()
+		end)
+	end
+	prompt.HoldDuration = oldHold
+end
+
+-- Half-step teleport on ground level: 50% -> wait 0.1s -> 100%
+local function halfStepTeleport(targetPos, token)
+	local char, _, hrp = getCharParts()
+	if not hrp or not targetPos then return false end
+
+	local groundY = raycastGroundY(targetPos, char)
+	lockedGroundY = groundY
+	local goalCF = CFrame.new(targetPos.X, groundY, targetPos.Z)
+	local midCF = hrp.CFrame:Lerp(goalCF, 0.5)
+
+	hrp.CFrame = midCF
+	task.wait(HALF_TP_DELAY)
+	if not running or runToken ~= token or not hrp.Parent then return false end
+
+	hrp.CFrame = goalCF
+	task.wait(0.05)
+	return true
+end
+
+-- Temporarily detach non-character obstacles in front of the tween, then restore
+local function tweenWithClearPath(targetPos, speed, token)
+	local char, _, hrp = getCharParts()
+	if not hrp then return false end
+
+	local safeSpeed = math.max(tonumber(speed) or DEFAULT_SPEED, 1)
+	local groundY = raycastGroundY(targetPos, char)
+	lockedGroundY = groundY
+	local goalPos = Vector3.new(targetPos.X, groundY, targetPos.Z)
+
+	local dist = (hrp.Position - goalPos).Magnitude
+	local duration = math.max(dist / safeSpeed, 0.05)
+
+	if activeTween then
+		pcall(function() activeTween:Cancel() end)
+		activeTween = nil
+	end
+
+	local hiddenParts = {}
+	local function hidePart(part)
+		if not part or not part:IsA("BasePart") or part.Locked then return end
+		if char and part:IsDescendantOf(char) then return end
+		if hiddenParts[part] then return end
+		hiddenParts[part] = part.Parent
+		pcall(function() part.Parent = nil end)
+	end
+
+	local function restoreAllHidden()
+		for part, origParent in pairs(hiddenParts) do
+			if part and origParent and origParent.Parent then
+				pcall(function() part.Parent = origParent end)
+			end
+		end
+		table.clear(hiddenParts)
+	end
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = char and { char } or {}
+
+	local tween = TweenService:Create(hrp, TweenInfo.new(duration, Enum.EasingStyle.Linear), { CFrame = CFrame.new(goalPos) })
+	activeTween = tween
+
+	local done = false
+	local conn = tween.Completed:Connect(function() done = true end)
+	tween:Play()
+
+	while not done do
+		if not running or runToken ~= token or not hrp.Parent then
+			tween:Cancel()
+			conn:Disconnect()
+			restoreAllHidden()
+			activeTween = nil
+			return false
+		end
+
+		local toGoal = goalPos - hrp.Position
+		if toGoal.Magnitude > 1 then
+			local probeDist = math.min(toGoal.Magnitude, 14)
+			local hit = Workspace:Raycast(hrp.Position, toGoal.Unit * probeDist, rayParams)
+			if hit and hit.Instance and hit.Instance:IsA("BasePart") then
+				hidePart(hit.Instance)
+			end
+		end
+
+		task.wait(0.03)
+	end
+
+	conn:Disconnect()
+	activeTween = nil
+
+	restoreAllHidden()
+	hrp.CFrame = CFrame.new(goalPos)
+	return true
+end
+
+local function getPromptPos(prompt)
+	local p = prompt and prompt.Parent
+	if not p then return nil end
+	if p:IsA("BasePart") then return p.Position end
+	if p:IsA("Attachment") then return p.WorldPosition end
+	if p:IsA("Model") then
+		local ok, cf = pcall(function() return p:GetPivot() end)
+		return ok and cf.Position or nil
+	end
+	return nil
+end
+
+local function getConstructionTargets()
+	local construction = Workspace:FindFirstChild("ConstructionStuff")
+	if not construction then return nil, nil, {} end
+
+	local startPrompt, grabPrompt
+	local walls = {}
+	for _, v in ipairs(construction:GetChildren()) do
+		if v:IsA("BasePart") then
+			local p = v:FindFirstChildWhichIsA("ProximityPrompt", true)
+			if p then
+				p.HoldDuration = 0
+				if v.Name == "Start Job" then
+					startPrompt = p
+				elseif v.Name == "Grab Wood" then
+					grabPrompt = p
+				elseif v.Name:find("Wall") then
+					table.insert(walls, { part = v, prompt = p })
+				end
+			end
+		end
+	end
+	return startPrompt, grabPrompt, walls
+end
+
+-- ============================================================================
+-- UI (Speed TextBox + Start / Stop)
+-- ============================================================================
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+if playerGui:FindFirstChild("SRT_ConstructionFlowUI") then
+	playerGui.SRT_ConstructionFlowUI:Destroy()
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "SRT_ConstructionFlowUI"
+gui.ResetOnSpawn = false
+gui.Parent = playerGui
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.fromOffset(260, 146)
+frame.Position = UDim2.new(0.5, -130, 0.5, -73)
+frame.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+local stroke = Instance.new("UIStroke", frame)
+stroke.Color = Color3.fromRGB(215, 45, 45)
+stroke.Thickness = 1.5
+
+local speedBox = Instance.new("TextBox")
+speedBox.Size = UDim2.new(1, -16, 0, 32)
+speedBox.Position = UDim2.fromOffset(8, 10)
+speedBox.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
+speedBox.Text = tostring(DEFAULT_SPEED)
+speedBox.PlaceholderText = "Tween speed (studs/s)"
+speedBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+speedBox.Font = Enum.Font.GothamMedium
+speedBox.TextSize = 12
+speedBox.ClearTextOnFocus = false
+speedBox.Parent = frame
+Instance.new("UICorner", speedBox).CornerRadius = UDim.new(0, 6)
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(1, -16, 0, 36)
+toggleBtn.Position = UDim2.fromOffset(8, 50)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(165, 28, 28)
+toggleBtn.Text = "Start Auto Construction"
+toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 12
+toggleBtn.Parent = frame
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 6)
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(1, -16, 0, 44)
+statusLbl.Position = UDim2.fromOffset(8, 92)
+statusLbl.BackgroundTransparency = 1
+statusLbl.TextWrapped = true
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.TextYAlignment = Enum.TextYAlignment.Top
+statusLbl.Text = "Status: Idle"
+statusLbl.TextColor3 = Color3.fromRGB(190, 190, 200)
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.TextSize = 11
+statusLbl.Parent = frame
+
+do
+	local dragging, dragStart, startPos
+	frame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true; dragStart = input.Position; startPos = frame.Position
+			input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end)
+end
+
+local function readSpeed()
+	local n = tonumber(speedBox.Text:match("[%d%.]+"))
+	if not n or n <= 0 then
+		n = DEFAULT_SPEED
+		speedBox.Text = tostring(DEFAULT_SPEED)
+	end
+	return n
+end
+
+toggleBtn.MouseButton1Click:Connect(function()
+	if running then
+		running = false
+		runToken += 1
+		if activeTween then pcall(function() activeTween:Cancel() end) end
+		stopGroundLock()
+		toggleBtn.Text = "Start Auto Construction"
+		statusLbl.Text = "Status: Stopped"
+		return
+	end
+
+	running = true
+	runToken += 1
+	local myToken = runToken
+	toggleBtn.Text = "Stop Auto Construction"
+	startGroundLock(FIRST_COORDS)
+
+	task.spawn(function()
+		-- 1. Tween on ground level to (-1736, 254, -1178), temporarily clearing/restoring blockers
+		local spd = readSpeed()
+		statusLbl.Text = ("Status: Ground-tweening (%.0f/s)..."):format(spd)
+		if not tweenWithClearPath(FIRST_COORDS, spd, myToken) then
+			stopGroundLock()
+			running = false; toggleBtn.Text = "Start Auto Construction"; return
+		end
+
+		-- Stay at coordinates and fire nearest prompt twice
+		local _, _, hrp = getCharParts()
+		if hrp then
+			local nearest = getNearestPrompt(hrp.Position, 30)
+			if nearest then
+				statusLbl.Text = "Status: Firing nearest prompt (1/2)..."
+				firePrompt(nearest)
+				task.wait(0.2)
+				statusLbl.Text = "Status: Firing nearest prompt (2/2)..."
+				firePrompt(nearest)
+			end
+		end
+
+		-- 2. Automatic Construction Farm using ground-level half-step teleports (0.1s)
+		while running and runToken == myToken do
+			local char, hum, currentHRP = getCharParts()
+			if not (char and hum and currentHRP and hum.Health > 0) then
+				task.wait(0.25)
+				continue
+			end
+
+			local startPrompt, grabPrompt, walls = getConstructionTargets()
+			if not startPrompt or not grabPrompt then
+				statusLbl.Text = "Status: Waiting for ConstructionStuff..."
+				task.wait(0.5)
+				continue
+			end
+
+			if not LocalPlayer:GetAttribute("WorkingJob") then
+				local pos = getPromptPos(startPrompt)
+				if pos and startPrompt.Enabled then
+					statusLbl.Text = "Status: Half-TP to Start Job..."
+					if not halfStepTeleport(pos, myToken) then break end
+					firePrompt(startPrompt)
+				end
+				task.wait(0.25)
+				continue
+			end
+
+			local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+			local hasWood = char:FindFirstChild("PlyWood") or (backpack and backpack:FindFirstChild("PlyWood"))
+			if not hasWood then
+				local pos = getPromptPos(grabPrompt)
+				if pos and grabPrompt.Enabled then
+					statusLbl.Text = "Status: Half-TP to Grab Wood..."
+					if not halfStepTeleport(pos, myToken) then break end
+					firePrompt(grabPrompt)
+				end
+				task.wait(0.2)
+				continue
+			end
+
+			local woodTool = backpack and backpack:FindFirstChild("PlyWood")
+			if woodTool then
+				pcall(function() hum:EquipTool(woodTool) end)
+				task.wait(0.1)
+			end
+
+			local targetWall
+			for _, w in ipairs(walls) do
+				if w.prompt and w.prompt.Enabled and w.part and w.part.Parent then
+					targetWall = w
+					break
+				end
+			end
+
+			if targetWall then
+				statusLbl.Text = "Status: Half-TP to " .. targetWall.part.Name .. "..."
+				if not halfStepTeleport(targetWall.part.Position, myToken) then break end
+				firePrompt(targetWall.prompt)
+			else
+				statusLbl.Text = "Status: No active walls, waiting..."
+				task.wait(0.3)
+			end
+		end
+
+		if runToken == myToken then
+			stopGroundLock()
+			running = false
+			toggleBtn.Text = "Start Auto Construction"
+			statusLbl.Text = "Status: Idle"
+		end
+	end)
+end)
