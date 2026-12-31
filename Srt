@@ -1,0 +1,468 @@
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local ContentProvider = game:GetService("ContentProvider")
+
+local VALID_KEY = "Dog"
+local TB3_URL = "https://raw.githubusercontent.com/lovepreetxx657-art/TB3/refs/heads/main/W"
+local CALI_URL = "https://raw.githubusercontent.com/lovepreetxx657-art/TB3/refs/heads/main/Cali%20Street"
+local DISCORD_LINK = "https://discord.gg/98yCBGEbhp"
+
+local GAMES = {
+	{
+		Name = "The Bronx 3",
+		AssetId = "72103160875737",
+		Url = TB3_URL,
+	},
+	{
+		Name = "Cali Streets",
+		AssetId = "136422207022623",
+		Url = CALI_URL,
+	},
+}
+
+local function getUiParent()
+	local ok, res = pcall(function()
+		return CoreGui
+	end)
+	if ok and res then
+		return res
+	end
+	local player = Players.LocalPlayer
+	return player:WaitForChild("PlayerGui")
+end
+
+local uiParent = getUiParent()
+
+pcall(function()
+	local old = uiParent:FindFirstChild("DogHubUI")
+	if old then old:Destroy() end
+end)
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "DogHubUI"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = uiParent
+
+local WHITE = Color3.fromRGB(245, 247, 250)
+local BG = Color3.fromRGB(20, 22, 27)
+local CARD_BG = Color3.fromRGB(30, 33, 41)
+local STROKE = Color3.fromRGB(210, 215, 225)
+
+local function makeCorner(parent, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = parent
+end
+
+local function makeStroke(parent, color, thickness)
+	local s = Instance.new("UIStroke")
+	s.Color = color
+	s.Thickness = thickness
+	s.Parent = parent
+	return s
+end
+
+local function copyDiscord()
+	if type(setclipboard) == "function" then
+		local ok = pcall(function()
+			setclipboard(DISCORD_LINK)
+		end)
+		return ok
+	end
+	return false
+end
+
+local function notifyDiscord()
+	pcall(function()
+		local old = uiParent:FindFirstChild("SRTDiscordNotification")
+		if old then old:Destroy() end
+	end)
+
+	local notif = Instance.new("Frame")
+	notif.Name = "SRTDiscordNotification"
+	notif.Size = UDim2.fromOffset(285, 75)
+	notif.Position = UDim2.new(1, 310, 0, 25)
+	notif.BackgroundColor3 = BG
+	notif.BorderSizePixel = 0
+	notif.ZIndex = 20
+	notif.Parent = uiParent
+	makeCorner(notif, 12)
+	makeStroke(notif, WHITE, 1.5)
+
+	local t1 = Instance.new("TextLabel")
+	t1.Size = UDim2.new(1, -24, 0, 30)
+	t1.Position = UDim2.fromOffset(14, 9)
+	t1.BackgroundTransparency = 1
+	t1.Text = "Discord link copied!"
+	t1.TextColor3 = WHITE
+	t1.Font = Enum.Font.GothamBold
+	t1.TextSize = 15
+	t1.TextXAlignment = Enum.TextXAlignment.Left
+	t1.ZIndex = 22
+	t1.Parent = notif
+
+	local t2 = Instance.new("TextLabel")
+	t2.Size = UDim2.new(1, -24, 0, 22)
+	t2.Position = UDim2.fromOffset(14, 39)
+	t2.BackgroundTransparency = 1
+	t2.Text = "Join Discord for key"
+	t2.TextColor3 = Color3.fromRGB(205, 210, 220)
+	t2.Font = Enum.Font.Gotham
+	t2.TextSize = 12
+	t2.TextXAlignment = Enum.TextXAlignment.Left
+	t2.ZIndex = 22
+	t2.Parent = notif
+
+	TweenService:Create(notif, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		Position = UDim2.new(1, -305, 0, 25),
+	}):Play()
+
+	task.delay(5, function()
+		if notif.Parent then
+			local out = TweenService:Create(notif, TweenInfo.new(0.4), {
+				Position = UDim2.new(1, 310, 0, 25),
+			})
+			out:Play()
+			out.Completed:Wait()
+			notif:Destroy()
+		end
+	end)
+end
+
+local function addWarningBanner(parent, yPos)
+	local warning = Instance.new("Frame")
+	warning.Name = "WarningBanner"
+	warning.Size = UDim2.new(1, -24, 0, 62)
+	warning.Position = UDim2.fromOffset(12, yPos)
+	warning.BackgroundColor3 = CARD_BG
+	warning.BorderSizePixel = 0
+	warning.Parent = parent
+	makeCorner(warning, 8)
+	makeStroke(warning, STROKE, 1)
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -16, 0, 20)
+	title.Position = UDim2.fromOffset(8, 5)
+	title.BackgroundTransparency = 1
+	title.Text = "FREE SCRIPT - DO NOT PAY"
+	title.TextColor3 = WHITE
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 13
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = warning
+
+	local body = Instance.new("TextLabel")
+	body.Size = UDim2.new(1, -16, 0, 34)
+	body.Position = UDim2.fromOffset(8, 25)
+	body.BackgroundTransparency = 1
+	body.Text = "This is a free script. If you paid for it, join Discord and report the seller."
+	body.TextColor3 = Color3.fromRGB(225, 228, 234)
+	body.Font = Enum.Font.Gotham
+	body.TextSize = 11
+	body.TextWrapped = true
+	body.TextXAlignment = Enum.TextXAlignment.Left
+	body.Parent = warning
+end
+
+local function makeDraggable(frame)
+	local dragging = false
+	local dragStart, startPos
+
+	frame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = frame.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (
+			input.UserInputType == Enum.UserInputType.MouseMovement
+			or input.UserInputType == Enum.UserInputType.Touch
+		) then
+			local delta = input.Position - dragStart
+			frame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+if copyDiscord() then
+	notifyDiscord()
+end
+
+-- 1) KEY SYSTEM FRAME ("SRT — Key System")
+local keyFrame = Instance.new("Frame")
+keyFrame.Name = "DogKeyFrame"
+keyFrame.Size = UDim2.fromOffset(360, 314)
+keyFrame.Position = UDim2.fromScale(0.5, 0.5)
+keyFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+keyFrame.BackgroundColor3 = BG
+keyFrame.Parent = screenGui
+makeCorner(keyFrame, 12)
+makeStroke(keyFrame, STROKE, 1.2)
+makeDraggable(keyFrame)
+
+local keyTitle = Instance.new("TextLabel")
+keyTitle.Size = UDim2.new(1, -24, 0, 36)
+keyTitle.Position = UDim2.fromOffset(12, 10)
+keyTitle.BackgroundTransparency = 1
+keyTitle.Text = "SRT — Key System"
+keyTitle.TextColor3 = WHITE
+keyTitle.Font = Enum.Font.GothamBold
+keyTitle.TextSize = 20
+keyTitle.TextXAlignment = Enum.TextXAlignment.Left
+keyTitle.Parent = keyFrame
+
+local boxHolder = Instance.new("Frame")
+boxHolder.Size = UDim2.new(1, -24, 0, 56)
+boxHolder.Position = UDim2.fromOffset(12, 54)
+boxHolder.BackgroundColor3 = CARD_BG
+boxHolder.Parent = keyFrame
+makeCorner(boxHolder, 8)
+makeStroke(boxHolder, STROKE, 1)
+
+local ghostText = Instance.new("TextLabel")
+ghostText.Size = UDim2.new(1, -20, 1, 0)
+ghostText.Position = UDim2.fromOffset(10, 0)
+ghostText.BackgroundTransparency = 1
+ghostText.Text = "Text Box"
+ghostText.TextColor3 = Color3.fromRGB(190, 195, 205)
+ghostText.Font = Enum.Font.Gotham
+ghostText.TextSize = 15
+ghostText.TextXAlignment = Enum.TextXAlignment.Left
+ghostText.ZIndex = 2
+ghostText.Parent = boxHolder
+
+local keyBox = Instance.new("TextBox")
+keyBox.Size = UDim2.new(1, -20, 1, 0)
+keyBox.Position = UDim2.fromOffset(10, 0)
+keyBox.BackgroundTransparency = 1
+keyBox.Text = ""
+keyBox.PlaceholderText = ""
+keyBox.TextColor3 = WHITE
+keyBox.Font = Enum.Font.Gotham
+keyBox.TextSize = 15
+keyBox.ClearTextOnFocus = false
+keyBox.TextXAlignment = Enum.TextXAlignment.Left
+keyBox.ZIndex = 3
+keyBox.Parent = boxHolder
+
+keyBox:GetPropertyChangedSignal("Text"):Connect(function()
+	ghostText.Visible = (#keyBox.Text == 0)
+end)
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -24, 0, 22)
+statusLabel.Position = UDim2.fromOffset(12, 116)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = ""
+statusLabel.TextColor3 = WHITE
+statusLabel.Font = Enum.Font.GothamMedium
+statusLabel.TextSize = 13
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.Parent = keyFrame
+
+local submitBtn = Instance.new("TextButton")
+submitBtn.Size = UDim2.new(1, -24, 0, 42)
+submitBtn.Position = UDim2.fromOffset(12, 144)
+submitBtn.BackgroundColor3 = WHITE
+submitBtn.TextColor3 = BG
+submitBtn.Text = "Verify Key"
+submitBtn.Font = Enum.Font.GothamBold
+submitBtn.TextSize = 15
+submitBtn.Parent = keyFrame
+makeCorner(submitBtn, 8)
+
+local discordBtn = Instance.new("TextButton")
+discordBtn.Size = UDim2.new(1, -24, 0, 34)
+discordBtn.Position = UDim2.fromOffset(12, 194)
+discordBtn.BackgroundColor3 = CARD_BG
+discordBtn.TextColor3 = WHITE
+discordBtn.Text = "COPY DISCORD LINK"
+discordBtn.Font = Enum.Font.GothamBold
+discordBtn.TextSize = 12
+discordBtn.Parent = keyFrame
+makeCorner(discordBtn, 8)
+makeStroke(discordBtn, STROKE, 1)
+
+discordBtn.MouseButton1Click:Connect(function()
+	if copyDiscord() then
+		notifyDiscord()
+		discordBtn.Text = "DISCORD LINK COPIED!"
+		task.delay(2, function()
+			if discordBtn.Parent then
+				discordBtn.Text = "COPY DISCORD LINK"
+			end
+		end)
+	end
+end)
+
+addWarningBanner(keyFrame, 238)
+
+-- 2) GAME SELECTOR FRAME (Big thumbnail box on top, game name underneath)
+local hubFrame = Instance.new("Frame")
+hubFrame.Name = "GamesFrame"
+hubFrame.Size = UDim2.fromOffset(540, 386)
+hubFrame.Position = UDim2.fromScale(0.5, 0.5)
+hubFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+hubFrame.BackgroundColor3 = BG
+hubFrame.Visible = false
+hubFrame.Parent = screenGui
+makeCorner(hubFrame, 12)
+makeStroke(hubFrame, STROKE, 1.2)
+makeDraggable(hubFrame)
+
+local hubTitle = Instance.new("TextLabel")
+hubTitle.Size = UDim2.new(1, -24, 0, 40)
+hubTitle.Position = UDim2.fromOffset(12, 10)
+hubTitle.BackgroundTransparency = 1
+hubTitle.Text = "SRT — Select Game"
+hubTitle.TextColor3 = WHITE
+hubTitle.Font = Enum.Font.GothamBold
+hubTitle.TextSize = 20
+hubTitle.TextXAlignment = Enum.TextXAlignment.Left
+hubTitle.Parent = hubFrame
+
+local cardsHolder = Instance.new("Frame")
+cardsHolder.Size = UDim2.new(1, -24, 0, 232)
+cardsHolder.Position = UDim2.fromOffset(12, 54)
+cardsHolder.BackgroundTransparency = 1
+cardsHolder.Parent = hubFrame
+
+local layout = Instance.new("UIListLayout")
+layout.FillDirection = Enum.FillDirection.Horizontal
+layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+layout.VerticalAlignment = Enum.VerticalAlignment.Center
+layout.Padding = UDim.new(0, 16)
+layout.Parent = cardsHolder
+
+local function runRemoteUrl(url, label)
+	task.spawn(function()
+		local ok, err = pcall(function()
+			local source = game:HttpGet(url)
+			assert(type(source) == "string" and #source > 0, "Empty response")
+			local fn = loadstring(source)
+			assert(type(fn) == "function", "Compile failed")
+			fn()
+		end)
+		if not ok then
+			warn(label .. " loader error: " .. tostring(err))
+		end
+	end)
+end
+
+local function loadThumbnail(thumbLabel, assetId, gameName)
+	local candidates = {
+		"rbxassetid://" .. assetId,
+		"rbxthumb://type=Asset&id=" .. assetId .. "&w=420&h=420",
+	}
+
+	task.spawn(function()
+		for _, uri in ipairs(candidates) do
+			thumbLabel.Image = uri
+			local ok = pcall(function()
+				ContentProvider:PreloadAsync({ thumbLabel })
+			end)
+			if ok and thumbLabel.IsLoaded then
+				return
+			end
+			task.wait(0.35)
+		end
+		warn("DogHubUI: Could not verify image load for " .. gameName .. " (" .. assetId .. "). Check if it's a decal/page ID or restricted.")
+	end)
+end
+
+for _, gameInfo in ipairs(GAMES) do
+	local card = Instance.new("TextButton")
+	card.Name = gameInfo.Name
+	card.Size = UDim2.fromOffset(244, 224)
+	card.BackgroundColor3 = CARD_BG
+	card.BorderSizePixel = 0
+	card.Text = ""
+	card.AutoButtonColor = true
+	card.Parent = cardsHolder
+	makeCorner(card, 10)
+	makeStroke(card, STROKE, 1)
+
+	-- Big picture box
+	local thumb = Instance.new("ImageLabel")
+	thumb.Name = "Thumbnail"
+	thumb.Size = UDim2.new(1, -14, 0, 166)
+	thumb.Position = UDim2.fromOffset(7, 7)
+	thumb.BackgroundColor3 = BG
+	thumb.BorderSizePixel = 0
+	thumb.ImageColor3 = Color3.new(1, 1, 1)
+	thumb.ImageTransparency = 0
+	thumb.ScaleType = Enum.ScaleType.Crop
+	thumb.ZIndex = 2
+	thumb.Parent = card
+	makeCorner(thumb, 8)
+	makeStroke(thumb, STROKE, 1)
+
+	-- Game name directly underneath the picture box
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Name = "GameName"
+	nameLabel.Size = UDim2.new(1, -14, 0, 40)
+	nameLabel.Position = UDim2.fromOffset(7, 179)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Text = gameInfo.Name
+	nameLabel.TextColor3 = WHITE
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.TextSize = 17
+	nameLabel.ZIndex = 3
+	nameLabel.Parent = card
+
+	loadThumbnail(thumb, gameInfo.AssetId, gameInfo.Name)
+
+	card.MouseButton1Click:Connect(function()
+		if gameInfo.Url then
+			screenGui:Destroy()
+			runRemoteUrl(gameInfo.Url, gameInfo.Name)
+		else
+			warn("No loader URL set for " .. gameInfo.Name)
+		end
+	end)
+end
+
+addWarningBanner(hubFrame, 304)
+
+local verifying = false
+submitBtn.MouseButton1Click:Connect(function()
+	if verifying then return end
+
+	local entered = string.match(keyBox.Text, "^%s*(.-)%s*$") or ""
+	if entered == VALID_KEY then
+		verifying = true
+		submitBtn.Active = false
+		statusLabel.Text = "Key accepted! Opening games in 1 second..."
+
+		task.delay(1, function()
+			keyFrame.Visible = false
+			hubFrame.Visible = true
+		end)
+	else
+		statusLabel.Text = "Invalid key."
+		local orig = keyFrame.Position
+		local tween = TweenService:Create(keyFrame, TweenInfo.new(0.06), { Position = orig + UDim2.fromOffset(8, 0) })
+		tween:Play()
+		tween.Completed:Wait()
+		TweenService:Create(keyFrame, TweenInfo.new(0.06), { Position = orig }):Play()
+	end
+end)
